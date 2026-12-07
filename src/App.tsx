@@ -215,7 +215,7 @@ export default function App() {
       : {}
   );
   const [autoReadEnabled, setAutoReadEnabled] = useState<boolean>(() =>
-    typeof initialSaved.autoReadEnabled === 'boolean' ? initialSaved.autoReadEnabled : true
+    typeof initialSaved.autoReadEnabled === 'boolean' ? initialSaved.autoReadEnabled : false
   );
 
   const [stage, setStage] = useState<Stage>('shop');
@@ -348,10 +348,12 @@ export default function App() {
     setCashierAllowedCents((prev) => ({ ...prev, [denom]: !prev[denom] }));
   };
 
+  const walletTotal = useMemo(() => sumMoneyCounts(customWallet), [customWallet]);
+
   const activeBudget = useMemo<number | null>(() => {
     if (budgetMode === 'none') return null;
-    return sumMoneyCounts(customWallet);
-  }, [budgetMode, customWallet]);
+    return walletTotal;
+  }, [budgetMode, walletTotal]);
 
   const handleToggleProductEnabled = (id: string) => {
     const targetProduct = products.find((p) => p.id === id);
@@ -698,7 +700,7 @@ export default function App() {
     setBudgetMode('none');
     setShoppingListEnabled(false);
     setShoppingList({});
-    setAutoReadEnabled(true);
+    setAutoReadEnabled(false);
   };
 
   const isFocusMode = stage !== 'shop';
@@ -776,6 +778,7 @@ export default function App() {
                     basket={basket}
                     basketHistory={basketHistory}
                     basketTotal={basketTotal}
+                    walletTotal={walletTotal}
                     activeBudget={activeBudget}
                     shoppingListEnabled={shoppingListEnabled}
                     shoppingList={shoppingList}
@@ -784,6 +787,7 @@ export default function App() {
                     onRemoveProduct={handleRemoveProduct}
                     onUndoProduct={handleUndoProduct}
                     onProceedToCalculation={() => {
+                      if (toCents(walletTotal) <= 0) return;
                       if (totalBasketItems <= 1) {
                         navigateToStage('payment');
                         return;

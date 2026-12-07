@@ -15,6 +15,7 @@ interface ShopStageProps {
   basket: Record<string, number>;
   basketHistory: BasketAction[];
   basketTotal: number;
+  walletTotal: number;
   activeBudget: number | null;
   shoppingListEnabled: boolean;
   shoppingList: Record<string, number>;
@@ -32,6 +33,7 @@ export const ShopStage = forwardRef<HTMLHeadingElement, ShopStageProps>(function
     basket,
     basketHistory,
     basketTotal,
+    walletTotal,
     activeBudget,
     shoppingListEnabled,
     shoppingList,
@@ -70,9 +72,11 @@ export const ShopStage = forwardRef<HTMLHeadingElement, ShopStageProps>(function
     return categorySections.filter((section) => section.category.id === selectedCategory);
   }, [categorySections, selectedCategory]);
 
+  const isWalletEmpty = toCents(walletTotal) <= 0;
+
   useEffect(() => {
     setProceedError('');
-  }, [basket, shoppingList, shoppingListEnabled, activeBudget]);
+  }, [basket, shoppingList, shoppingListEnabled, activeBudget, walletTotal]);
 
   useEffect(() => {
     const currentCents = toCents(basketTotal);
@@ -80,13 +84,14 @@ export const ShopStage = forwardRef<HTMLHeadingElement, ShopStageProps>(function
     prevBasketCentsRef.current = currentCents;
 
     if (
+      !isWalletEmpty &&
       activeBudget !== null &&
       currentCents > toCents(activeBudget) &&
       currentCents > prevCents
     ) {
       setBudgetModalOpen(true);
     }
-  }, [basketTotal, activeBudget]);
+  }, [basketTotal, activeBudget, isWalletEmpty]);
 
   useEffect(() => {
     const dialog = budgetDialogRef.current;
@@ -113,6 +118,13 @@ export const ShopStage = forwardRef<HTMLHeadingElement, ShopStageProps>(function
     chosenProducts.every((p) => (shoppingList[p.id] || 0) > 0);
 
   const handleProceed = () => {
+    if (isWalletEmpty) {
+      setProceedError(
+        'Το πορτοφόλι είναι άδειο (0 €). Πρόσθεσε χρήματα από τις Ρυθμίσεις εκπαιδευτικού για να συνεχίσεις.'
+      );
+      return;
+    }
+
     if (isOverBudget && activeBudget !== null) {
       setProceedError(
         `Ξεπέρασες τον προϋπολογισμό των ${formatEuro(activeBudget)}. Αφαίρεσε κάποιο προϊόν από το καλάθι για να συνεχίσεις.`
@@ -490,10 +502,22 @@ export const ShopStage = forwardRef<HTMLHeadingElement, ShopStageProps>(function
             ↶ Αναίρεση τελευταίου προϊόντος
           </button>
 
+          {isWalletEmpty && (
+            <div
+              role="alert"
+              className="mt-3 flex items-start justify-between gap-2 rounded-xl border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3 py-2.5 text-[0.86rem] font-extrabold text-[var(--warn-text)]"
+            >
+              <span>
+                ⚠️ Το πορτοφόλι είναι άδειο (0 €)! Πρόσθεσε χρήματα από τις Ρυθμίσεις εκπαιδευτικού για να συνεχίσεις.
+              </span>
+              <SpeakButton text="Προσοχή! Το πορτοφόλι είναι άδειο. Πρόσθεσε χρήματα από τις ρυθμίσεις εκπαιδευτικού για να συνεχίσεις." />
+            </div>
+          )}
+
           <button
             type="button"
             onClick={handleProceed}
-            disabled={chosenProducts.length === 0}
+            disabled={chosenProducts.length === 0 || isWalletEmpty}
             className="mt-3 min-h-[48px] w-full rounded-xl bg-[var(--brand)] px-4 py-2.5 text-[0.98rem] font-black text-white shadow-[0_7px_15px_rgba(66,99,235,0.2)] transition hover:bg-[var(--brand-dark)] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none"
           >
             Ολοκλήρωσα τις αγορές
