@@ -1,0 +1,135 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'athanassios.charvatis@gmail.com'
+      );
+    }
+
+    function isValidSharedProduct(data) {
+      return data.keys().hasAll([
+        'id',
+        'name',
+        'priceCents',
+        'image',
+        'tint',
+        'borderTint',
+        'isPublic',
+        'createdByUid',
+        'createdByLabel',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id',
+        'name',
+        'priceCents',
+        'image',
+        'tint',
+        'borderTint',
+        'isPublic',
+        'createdByUid',
+        'createdByLabel',
+        'createdAt',
+        'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.name is string
+      && data.name.size() >= 1
+      && data.name.size() <= 60
+      && data.name.trim().size() >= 1
+      && data.priceCents is int
+      && data.priceCents >= 10
+      && data.priceCents <= 50000
+      && data.priceCents % 10 == 0
+      && data.image is string
+      && data.image.size() <= 2048
+      && (data.image == '' || data.image.matches('^https://.*$'))
+      && data.tint is string
+      && data.tint.size() >= 4
+      && data.tint.size() <= 24
+      && data.tint.matches('^#[0-9a-fA-F]{3,8}$')
+      && data.borderTint is string
+      && data.borderTint.size() >= 4
+      && data.borderTint.size() <= 24
+      && data.borderTint.matches('^#[0-9a-fA-F]{3,8}$')
+      && data.isPublic == true
+      && data.createdByUid is string
+      && data.createdByUid.size() >= 1
+      && data.createdByUid.size() <= 128
+      && data.createdByUid.matches('^[a-zA-Z0-9_\\-]+$')
+      && data.createdByLabel is string
+      && data.createdByLabel.size() >= 1
+      && data.createdByLabel.size() <= 60
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isVerified() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    match /shared_products/{productId} {
+      // Classroom catalog (non-PII): students and teachers can read public items
+      allow get: if isValidId(productId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+
+      // Only verified signed-in teachers can create products under their own UID
+      allow create: if isVerified()
+        && isValidId(productId)
+        && isValidSharedProduct(incoming())
+        && incoming().id == productId
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      // Creator or admin can edit product title, price, or image
+      allow update: if isVerified()
+        && isValidId(productId)
+        && isValidSharedProduct(incoming())
+        && (existing().createdByUid == request.auth.uid || isAdmin())
+        && incoming().id == existing().id
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'priceCents', 'image', 'updatedAt']);
+
+      // Creator or admin can delete a shared product
+      allow delete: if isVerified()
+        && isValidId(productId)
+        && (existing().createdByUid == request.auth.uid || isAdmin());
+    }
+  }
+}

@@ -16,7 +16,7 @@ export type BudgetMode = 'none' | 'wallet';
 
 export type WalletCounts = Partial<Record<Denomination, number>>;
 
-export type ProductId =
+export type BuiltinProductId =
   | 'bread'
   | 'milk'
   | 'juice'
@@ -31,6 +31,8 @@ export type ProductId =
   | 'deodorant'
   | 'pads';
 
+export type ProductId = string;
+
 export interface Product {
   id: ProductId;
   name: string;
@@ -38,6 +40,10 @@ export interface Product {
   image: string;
   tint: string;
   borderTint: string;
+  isShared?: boolean;
+  createdByUid?: string;
+  createdByLabel?: string;
+  createdAtMs?: number;
 }
 
 export interface BasketAction {

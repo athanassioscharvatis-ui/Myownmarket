@@ -1,3 +1,4 @@
+import type { User } from 'firebase/auth';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityPanel } from './components/AccessibilityPanel';
 import { CalculationStage } from './components/CalculationStage';
@@ -19,6 +20,17 @@ import {
   sumMoneyCounts,
   toCents,
 } from './data/products';
+import {
+  canEditSharedProduct,
+  createSharedProduct,
+  deleteSharedProduct,
+  signInTeacherWithGoogle,
+  signOutTeacher,
+  subscribeAuth,
+  subscribeSharedProducts,
+  updateSharedProductPrice,
+  type CreateSharedProductInput,
+} from './firebase';
 import type {
   BasketAction,
   BudgetMode,
@@ -64,6 +76,7 @@ const SETTINGS_STORAGE_KEY = 'supermarket_teacher_settings_v1';
 interface SavedSettings {
   prices?: Record<string, number>;
   enabledIds?: string[];
+  disabledIds?: string[];
   walletOverpayMode?: WalletOverpayMode;
   cashierFirstOfferMode?: CashierFirstOfferMode;
   cashierAllowedCents?: CashierAllowedCents;
@@ -89,23 +102,73 @@ function loadSavedSettings(): SavedSettings {
 export default function App() {
   const [initialSaved] = useState<SavedSettings>(() => loadSavedSettings());
 
-  const [products, setProducts] = useState<Product[]>(() =>
-    INITIAL_PRODUCTS.map((p) => {
-      const savedPrice = initialSaved.prices?.[p.id];
-      return typeof savedPrice === 'number' && Number.isFinite(savedPrice) && savedPrice >= 0.1
-        ? { ...p, price: savedPrice }
-        : { ...p };
-    })
-  );
-  const [enabledProductIds, setEnabledProductIds] = useState<Set<string>>(() => {
-    const validIds = new Set(INITIAL_PRODUCTS.map((p) => p.id));
-    if (Array.isArray(initialSaved.enabledIds)) {
-      const filtered = initialSaved.enabledIds.filter((id) => validIds.has(id as Product['id']));
-      if (filtered.length > 0) return new Set(filtered);
+  const [authReady, setAuthReady] = useState(false);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [sharedProducts, setSharedProducts] = useState<Product[]>([]);
+
+  const [localPriceOverrides, setLocalPriceOverrides] = useState<Record<string, number>>(() => {
+    const map: Record<string, number> = {};
+    if (initialSaved.prices && typeof initialSaved.prices === 'object') {
+      for (const [id, val] of Object.entries(initialSaved.prices)) {
+        if (typeof val === 'number' && Number.isFinite(val) && val >= 0.1) {
+          map[id] = val;
+        }
+      }
     }
-    return new Set(INITIAL_PRODUCTS.map((p) => p.id));
+    return map;
+  });
+
+  const [disabledProductIds, setDisabledProductIds] = useState<Set<string>>(() => {
+    if (Array.isArray(initialSaved.disabledIds)) {
+      return new Set(initialSaved.disabledIds.filter((id) => typeof id === 'string'));
+    }
+    if (Array.isArray(initialSaved.enabledIds)) {
+      const enabledSet = new Set(initialSaved.enabledIds);
+      const disabledBuiltin = INITIAL_PRODUCTS.filter((p) => !enabledSet.has(p.id)).map(
+        (p) => p.id
+      );
+      if (disabledBuiltin.length < INITIAL_PRODUCTS.length) {
+        return new Set(disabledBuiltin);
+      }
+    }
+    return new Set();
   });
   const [caregiverNotice, setCaregiverNotice] = useState('');
+
+  useEffect(() => {
+    return subscribeAuth((user) => {
+      setAuthUser(user);
+      setAuthReady(true);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!authReady) return;
+    return subscribeSharedProducts(
+      (items) => {
+        setSharedProducts(items);
+      },
+      () => {
+        setCaregiverNotice('Δεν ήταν δυνατή η φόρτωση των κοινών προϊόντων από το cloud.');
+      }
+    );
+  }, [authReady]);
+
+  const products = useMemo<Product[]>(() => {
+    const merged = [...INITIAL_PRODUCTS, ...sharedProducts];
+    return merged.map((p) => {
+      const override = localPriceOverrides[p.id];
+      return typeof override === 'number' && Number.isFinite(override) && override >= 0.1
+        ? { ...p, price: override }
+        : p;
+    });
+  }, [sharedProducts, localPriceOverrides]);
+
+  const enabledProductIds = useMemo(
+    () => new Set(products.filter((p) => !disabledProductIds.has(p.id)).map((p) => p.id)),
+    [products, disabledProductIds]
+  );
 
   const [walletOverpayMode, setWalletOverpayMode] = useState<WalletOverpayMode>(() =>
     initialSaved.walletOverpayMode === 'accept' ? 'accept' : 'correct'
@@ -170,13 +233,9 @@ export default function App() {
 
   useEffect(() => {
     try {
-      const prices: Record<string, number> = {};
-      for (const p of products) {
-        prices[p.id] = p.price;
-      }
       const payload: SavedSettings = {
-        prices,
-        enabledIds: Array.from(enabledProductIds),
+        prices: localPriceOverrides,
+        disabledIds: Array.from(disabledProductIds),
         walletOverpayMode,
         cashierFirstOfferMode,
         cashierAllowedCents,
@@ -191,8 +250,8 @@ export default function App() {
       // Ignore storage quota or private-mode errors
     }
   }, [
-    products,
-    enabledProductIds,
+    localPriceOverrides,
+    disabledProductIds,
     walletOverpayMode,
     cashierFirstOfferMode,
     cashierAllowedCents,
@@ -272,10 +331,10 @@ export default function App() {
       return;
     }
 
-    setEnabledProductIds((prev) => {
+    setDisabledProductIds((prev) => {
       const next = new Set(prev);
-      if (isCurrentlyEnabled) next.delete(id);
-      else next.add(id);
+      if (isCurrentlyEnabled) next.add(id);
+      else next.delete(id);
       return next;
     });
 
@@ -300,9 +359,23 @@ export default function App() {
   };
 
   const handleProductPriceChange = (id: string, price: number) => {
-    const updatedProducts = products.map((p) => (p.id === id ? { ...p, price } : p));
-    setProducts(updatedProducts);
+    const targetProduct = products.find((p) => p.id === id);
+    if (targetProduct && canEditSharedProduct(targetProduct, authUser)) {
+      setSharedProducts((prev) => prev.map((p) => (p.id === id ? { ...p, price } : p)));
+      setLocalPriceOverrides((prev) => {
+        if (!(id in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[id];
+        return copy;
+      });
+      void updateSharedProductPrice(id, price).catch(() => {
+        setCaregiverNotice('Δεν αποθηκεύτηκε η αλλαγή τιμής στο cloud.');
+      });
+    } else {
+      setLocalPriceOverrides((prev) => ({ ...prev, [id]: price }));
+    }
 
+    const updatedProducts = products.map((p) => (p.id === id ? { ...p, price } : p));
     if (stage === 'change' || stage === 'cashier') {
       const nextTotalCents = updatedProducts.reduce(
         (sum, p) => sum + (basket[p.name] || 0) * toCents(p.price),
@@ -318,6 +391,96 @@ export default function App() {
         }
       }
     }
+  };
+
+  const handleSignInTeacher = async () => {
+    setAuthBusy(true);
+    setCaregiverNotice('');
+    try {
+      await signInTeacherWithGoogle();
+    } catch (error) {
+      const code =
+        error && typeof error === 'object' && 'code' in error
+          ? String((error as { code: unknown }).code)
+          : '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return;
+      }
+      if (code === 'auth/unauthorized-domain') {
+        setCaregiverNotice(
+          `Το domain (${window.location.hostname}) δεν έχει προστεθεί στα Authorized domains του Firebase Authentication.`
+        );
+        return;
+      }
+      setCaregiverNotice('Η σύνδεση με Google απέτυχε. Δοκιμάστε ξανά.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOutTeacher = async () => {
+    setAuthBusy(true);
+    try {
+      await signOutTeacher();
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleCreateSharedProduct = async (input: CreateSharedProductInput): Promise<Product> => {
+    const created = await createSharedProduct(input);
+    setSharedProducts((prev) =>
+      prev.some((item) => item.id === created.id) ? prev : [...prev, created]
+    );
+    setDisabledProductIds((prev) => {
+      if (!prev.has(created.id)) return prev;
+      const next = new Set(prev);
+      next.delete(created.id);
+      return next;
+    });
+    setCaregiverNotice('');
+    return created;
+  };
+
+  const handleDeleteSharedProduct = async (id: string) => {
+    const targetProduct = products.find((p) => p.id === id);
+    if (!targetProduct) return;
+
+    if (enabledProductIds.has(id) && enabledProductIds.size <= 1) {
+      setCaregiverNotice('Πρέπει να παραμείνει τουλάχιστον 1 ενεργό προϊόν στο κατάστημα.');
+      return;
+    }
+
+    await deleteSharedProduct(id);
+    setSharedProducts((prev) => prev.filter((p) => p.id !== id));
+    setLocalPriceOverrides((prev) => {
+      if (!(id in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[id];
+      return copy;
+    });
+    setDisabledProductIds((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+
+    const nextBasket = { ...basket };
+    delete nextBasket[targetProduct.name];
+    setBasket(nextBasket);
+    setBasketHistory((prev) => prev.filter((action) => action.name !== targetProduct.name));
+    setShoppingList((prev) => {
+      if (!(id in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[id];
+      return copy;
+    });
+    const remainingCount = Object.values(nextBasket).reduce((sum, q) => sum + q, 0);
+    if (remainingCount === 0 && stage !== 'shop') {
+      navigateToStage('shop');
+    }
+    setCaregiverNotice('');
   };
 
   const handleAddProduct = (name: string) => {
@@ -420,8 +583,8 @@ export default function App() {
     } catch {
       // Ignore
     }
-    setProducts(INITIAL_PRODUCTS.map((p) => ({ ...p })));
-    setEnabledProductIds(new Set(INITIAL_PRODUCTS.map((p) => p.id)));
+    setLocalPriceOverrides({});
+    setDisabledProductIds(new Set());
     setCaregiverNotice('');
     setWalletOverpayMode('correct');
     setCashierFirstOfferMode('random');
@@ -482,6 +645,12 @@ export default function App() {
               onResetSettings={handleResetSettings}
               showBrandHeader={isFocusMode}
               onRestartClick={isFocusMode ? () => setRestartOpen(true) : undefined}
+              authUser={authUser}
+              authBusy={authBusy}
+              onSignInTeacher={handleSignInTeacher}
+              onSignOutTeacher={handleSignOutTeacher}
+              onCreateSharedProduct={handleCreateSharedProduct}
+              onDeleteSharedProduct={handleDeleteSharedProduct}
             />
 
             <StepBar stage={stage} />

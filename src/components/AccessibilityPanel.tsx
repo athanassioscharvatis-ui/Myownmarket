@@ -1,3 +1,4 @@
+import type { User } from 'firebase/auth';
 import { useEffect, useRef, useState } from 'react';
 import {
   buildRandomShoppingList,
@@ -11,6 +12,11 @@ import {
   sumMoneyCounts,
   toCents,
 } from '../data/products';
+import {
+  canEditSharedProduct,
+  PRODUCT_CONSTRAINTS,
+  type CreateSharedProductInput,
+} from '../firebase';
 import type {
   BudgetMode,
   CashierAllowedCents,
@@ -21,6 +27,7 @@ import type {
   WalletCounts,
   WalletOverpayMode,
 } from '../types/supermarket';
+import { findProductPhotosForTitle, pickProductTint } from '../utils/productImageSearch';
 import { EuroVisual } from './EuroVisual';
 import { ProductIllustration } from './ProductIllustration';
 import walletImg from '../assets/images/real_leather_wallet_1796287542052.jpg';
@@ -119,6 +126,12 @@ interface AccessibilityPanelProps {
   onResetSettings: () => void;
   showBrandHeader?: boolean;
   onRestartClick?: () => void;
+  authUser?: User | null;
+  authBusy?: boolean;
+  onSignInTeacher?: () => Promise<void>;
+  onSignOutTeacher?: () => Promise<void>;
+  onCreateSharedProduct?: (input: CreateSharedProductInput) => Promise<Product>;
+  onDeleteSharedProduct?: (id: string) => Promise<void>;
 }
 
 export function AccessibilityPanel({
@@ -151,9 +164,143 @@ export function AccessibilityPanel({
   onResetSettings,
   showBrandHeader = false,
   onRestartClick,
+  authUser = null,
+  authBusy = false,
+  onSignInTeacher,
+  onSignOutTeacher,
+  onCreateSharedProduct,
+  onDeleteSharedProduct,
 }: AccessibilityPanelProps) {
   const [caregiverOpen, setCaregiverOpen] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
+
+  const [newTitle, setNewTitle] = useState('');
+  const [newPrice, setNewPrice] = useState(1);
+  const [photoCandidates, setPhotoCandidates] = useState<string[]>([]);
+  const [photoIndex, setPhotoIndex] = useState(0);
+  const [manualImageUrl, setManualImageUrl] = useState('');
+  const [photoCleared, setPhotoCleared] = useState(false);
+  const [photoLoading, setPhotoLoading] = useState(false);
+  const [photoStatus, setPhotoStatus] = useState('');
+  const [createBusy, setCreateBusy] = useState(false);
+  const [createFeedback, setCreateFeedback] = useState<{ message: string; good: boolean } | null>(
+    null
+  );
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const searchSeqRef = useRef(0);
+
+  const runPhotoSearch = async (titleToSearch: string) => {
+    const trimmed = titleToSearch.trim();
+    const seq = ++searchSeqRef.current;
+    if (trimmed.length < 2) {
+      setPhotoCandidates([]);
+      setPhotoIndex(0);
+      setPhotoLoading(false);
+      setPhotoStatus('');
+      return;
+    }
+
+    setPhotoLoading(true);
+    setPhotoStatus('Αναζήτηση αληθινής εικόνας...');
+    const urls = await findProductPhotosForTitle(trimmed);
+    if (searchSeqRef.current !== seq) return;
+
+    setPhotoLoading(false);
+    setPhotoCandidates(urls);
+    setPhotoIndex(0);
+    setPhotoCleared(false);
+    setPhotoStatus(
+      urls.length > 0
+        ? `Βρέθηκαν ${urls.length} εικόνες`
+        : 'Δεν βρέθηκε αυτόματη φωτογραφία — μπορείτε να βάλετε URL ή να μείνει το εικονίδιο.'
+    );
+  };
+
+  useEffect(() => {
+    const trimmed = newTitle.trim();
+    if (!authUser || trimmed.length < 2) {
+      searchSeqRef.current += 1;
+      setPhotoCandidates([]);
+      setPhotoIndex(0);
+      setPhotoLoading(false);
+      setPhotoStatus('');
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      void runPhotoSearch(trimmed);
+    }, 550);
+
+    return () => window.clearTimeout(timer);
+  }, [newTitle, authUser]);
+
+  const previewTint = pickProductTint(newTitle.trim() || 'product');
+  const activePreviewImage = photoCleared
+    ? ''
+    : manualImageUrl.trim() !== ''
+      ? manualImageUrl.trim()
+      : photoCandidates[photoIndex] || '';
+
+  const handleCyclePhoto = () => {
+    if (photoCandidates.length <= 1) return;
+    setPhotoCleared(false);
+    setManualImageUrl('');
+    setPhotoIndex((prev) => (prev + 1) % photoCandidates.length);
+  };
+
+  const handleSubmitNewProduct = async () => {
+    if (!onCreateSharedProduct) return;
+    const trimmed = newTitle.trim();
+    if (trimmed.length < PRODUCT_CONSTRAINTS.nameMinLength) {
+      setCreateFeedback({ message: 'Γράψτε έναν τίτλο προϊόντος.', good: false });
+      return;
+    }
+
+    if (
+      activePreviewImage &&
+      (!PRODUCT_CONSTRAINTS.httpsUrlPattern.test(activePreviewImage) ||
+        activePreviewImage.length > PRODUCT_CONSTRAINTS.imageMaxLength)
+    ) {
+      setCreateFeedback({
+        message: 'Το URL της εικόνας πρέπει να ξεκινά με https://.',
+        good: false,
+      });
+      return;
+    }
+
+    setCreateBusy(true);
+    setCreateFeedback(null);
+    try {
+      const created = await onCreateSharedProduct({
+        name: trimmed,
+        price: newPrice,
+        image: activePreviewImage,
+        tint: previewTint.tint,
+        borderTint: previewTint.borderTint,
+      });
+      setNewTitle('');
+      setNewPrice(1);
+      setPhotoCandidates([]);
+      setPhotoIndex(0);
+      setManualImageUrl('');
+      setPhotoCleared(false);
+      setPhotoStatus('');
+      setCreateFeedback({
+        message: `Το προϊόν «${created.name}» αποθηκεύτηκε στο κοινό κατάστημα για όλους!`,
+        good: true,
+      });
+    } catch (error) {
+      setCreateFeedback({
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Δεν ήταν δυνατή η αποθήκευση του προϊόντος.',
+        good: false,
+      });
+    } finally {
+      setCreateBusy(false);
+    }
+  };
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -601,14 +748,192 @@ export function AccessibilityPanel({
               )}
             </div>
 
-            {/* 5. Products & Prices */}
+            {/* 5. Products & Prices + Shared Product Creator */}
             <div className="rounded-2xl border border-[var(--line)] bg-[#f8f9fd] p-4">
-              <h3 className="mb-1 text-[0.98rem] font-black text-[var(--ink)]">
-                🛒 Προϊόντα & Τιμές καταστήματος
-              </h3>
-              <p className="mt-0 mb-3 text-[0.82rem] font-semibold text-[var(--muted)]">
-                Οι τιμές δέχονται δεκαδικά ανά 0,10 € (π.χ. 1,50 ή 2,30).
-              </p>
+              <div className="mb-3 flex flex-wrap items-start justify-between gap-2.5">
+                <div>
+                  <h3 className="m-0 text-[0.98rem] font-black text-[var(--ink)]">
+                    🛒 Προϊόντα & Τιμές καταστήματος
+                  </h3>
+                  <p className="mt-0.5 mb-0 text-[0.82rem] font-semibold text-[var(--muted)]">
+                    Οι τιμές δέχονται δεκαδικά ανά 0,10 € (π.χ. 1,50 ή 2,30).
+                  </p>
+                </div>
+
+                {authUser && onSignOutTeacher && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#c7d2fe] bg-white px-2.5 py-1.5">
+                    <span className="text-[0.78rem] font-extrabold text-[var(--success)]">
+                      ✓ {authUser.displayName || authUser.email}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={authBusy}
+                      onClick={() => void onSignOutTeacher()}
+                      className="min-h-[30px] rounded-lg border border-[var(--line)] bg-[#f4f6fc] px-2 py-0.5 text-[0.76rem] font-black text-[var(--ink)] transition hover:bg-[#e8ecf7] disabled:opacity-50"
+                    >
+                      Αποσύνδεση
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Create New Shared Product Card */}
+              <div className="mb-4 rounded-xl border border-[#c9d3f8] bg-white p-3.5">
+                {!authUser ? (
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <p className="m-0 text-[0.9rem] font-black text-[var(--ink)]">
+                        ➕ Δημιουργία νέου κοινού προϊόντος (Cloud)
+                      </p>
+                      <p className="mt-0.5 mb-0 text-[0.8rem] font-semibold text-[var(--muted)]">
+                        Συνδεθείτε με Google για να προσθέτετε προϊόντα με αυτόματη εικόνα που θα βλέπουν όλοι οι συνάδελφοι και οι μαθητές.
+                      </p>
+                    </div>
+                    {onSignInTeacher && (
+                      <button
+                        type="button"
+                        disabled={authBusy}
+                        onClick={() => void onSignInTeacher()}
+                        className="min-h-[42px] shrink-0 rounded-xl bg-[var(--brand)] px-4 py-2 text-[0.86rem] font-black text-white shadow-[0_6px_14px_rgba(66,99,235,0.2)] transition hover:bg-[var(--brand-dark)] disabled:opacity-50"
+                      >
+                        {authBusy ? 'Σύνδεση...' : 'Σύνδεση εκπαιδευτικού (Google)'}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div>
+                    <p className="mb-2.5 text-[0.92rem] font-black text-[var(--brand-dark)]">
+                      ➕ Προσθήκη νέου κοινού προϊόντος
+                    </p>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-[108px_minmax(0,1fr)] sm:items-start">
+                      {/* Live Photo Preview */}
+                      <div className="flex flex-col items-center gap-1.5">
+                        <ProductIllustration
+                          id="preview_custom"
+                          name={newTitle.trim() || 'Νέο προϊόν'}
+                          image={activePreviewImage}
+                          size="card"
+                          tint={previewTint.tint}
+                          borderTint={previewTint.borderTint}
+                        />
+                        {photoCandidates.length > 1 && !manualImageUrl.trim() && (
+                          <button
+                            type="button"
+                            onClick={handleCyclePhoto}
+                            className="min-h-[32px] w-full rounded-lg border border-[var(--line)] bg-[#f4f6fc] px-2 py-1 text-[0.76rem] font-black text-[var(--brand-dark)] transition hover:bg-[#e5eaf9]"
+                          >
+                            🔄 Άλλη ({photoIndex + 1}/{photoCandidates.length})
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Title, Price, Image Controls */}
+                      <div className="space-y-2.5">
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[minmax(0,1fr)_96px]">
+                          <label className="grid gap-1 text-[0.8rem] font-extrabold text-[var(--ink)]">
+                            Τίτλος προϊόντος
+                            <input
+                              type="text"
+                              value={newTitle}
+                              maxLength={PRODUCT_CONSTRAINTS.nameMaxLength}
+                              onChange={(e) => {
+                                setNewTitle(e.target.value);
+                                setPhotoCleared(false);
+                                setCreateFeedback(null);
+                              }}
+                              placeholder="π.χ. Μπανάνες, Τυρόπιτα, Σαμπουάν"
+                              className="min-h-[42px] w-full rounded-lg border border-[#c8d0e0] bg-white px-3 py-1.5 text-[0.92rem] font-bold text-[var(--ink)]"
+                            />
+                          </label>
+
+                          <label className="grid gap-1 text-[0.8rem] font-extrabold text-[var(--ink)]">
+                            Τιμή (€)
+                            <DecimalEuroInput
+                              value={newPrice}
+                              min={0.1}
+                              ariaLabel="Τιμή νέου προϊόντος σε ευρώ"
+                              onCommit={(val) => setNewPrice(val)}
+                              className="min-h-[42px] w-full rounded-lg border border-[#c8d0e0] bg-white px-2 py-1.5 text-center text-[0.95rem] font-extrabold tabular-nums text-[var(--ink)]"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={photoLoading || newTitle.trim().length < 2}
+                            onClick={() => {
+                              setManualImageUrl('');
+                              void runPhotoSearch(newTitle);
+                            }}
+                            className="min-h-[36px] rounded-lg border border-[var(--line)] bg-[#f4f6fc] px-3 py-1 text-[0.8rem] font-black text-[var(--ink)] transition hover:bg-[#e5eaf9] disabled:opacity-50"
+                          >
+                            {photoLoading ? 'Αναζήτηση...' : '🔍 Εύρεση εικόνας'}
+                          </button>
+
+                          {activePreviewImage && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPhotoCleared(true);
+                                setManualImageUrl('');
+                              }}
+                              className="min-h-[36px] rounded-lg border border-[var(--line)] bg-white px-2.5 py-1 text-[0.78rem] font-extrabold text-[var(--muted)] transition hover:bg-[#f1f3f8]"
+                            >
+                              Χωρίς εικόνα
+                            </button>
+                          )}
+
+                          {photoStatus && (
+                            <span className="text-[0.78rem] font-semibold text-[var(--muted)]">
+                              {photoStatus}
+                            </span>
+                          )}
+                        </div>
+
+                        <label className="grid gap-1 text-[0.78rem] font-extrabold text-[var(--muted)]">
+                          Ή επικολλήστε δικό σας σύνδεσμο εικόνας (προαιρετικό, https://...)
+                          <input
+                            type="url"
+                            value={manualImageUrl}
+                            maxLength={PRODUCT_CONSTRAINTS.imageMaxLength}
+                            onChange={(e) => {
+                              setManualImageUrl(e.target.value);
+                              setPhotoCleared(false);
+                              setCreateFeedback(null);
+                            }}
+                            placeholder="https://..."
+                            className="min-h-[38px] w-full rounded-lg border border-[#d6ddeb] bg-[#fafbfe] px-2.5 py-1 text-[0.84rem] font-semibold text-[var(--ink)]"
+                          />
+                        </label>
+
+                        <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                          <button
+                            type="button"
+                            disabled={createBusy || newTitle.trim().length === 0}
+                            onClick={() => void handleSubmitNewProduct()}
+                            className="min-h-[42px] rounded-xl bg-[var(--success)] px-4 py-2 text-[0.88rem] font-black text-white shadow-[0_6px_14px_rgba(21,128,61,0.2)] transition hover:bg-[#166534] disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {createBusy ? 'Αποθήκευση...' : '＋ Προσθήκη στο κοινό κατάστημα'}
+                          </button>
+
+                          {createFeedback && (
+                            <span
+                              role="status"
+                              className={`text-[0.84rem] font-extrabold ${
+                                createFeedback.good ? 'text-[var(--success)]' : 'text-[#c2410c]'
+                              }`}
+                            >
+                              {createFeedback.message}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
 
               {caregiverNotice && (
                 <p
@@ -622,10 +947,17 @@ export function AccessibilityPanel({
               <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
                 {products.map((product) => {
                   const isEnabled = enabledProductIds.has(product.id);
+                  const canDelete =
+                    Boolean(onDeleteSharedProduct) && canEditSharedProduct(product, authUser);
+
                   return (
                     <div
                       key={product.id}
-                      className="grid grid-cols-[minmax(0,1fr)_74px] items-center gap-2.5 rounded-xl border border-[var(--line)] bg-white px-3 py-2"
+                      className={`grid items-center gap-2 rounded-xl border border-[var(--line)] bg-white px-3 py-2 ${
+                        canDelete
+                          ? 'grid-cols-[minmax(0,1fr)_74px_38px]'
+                          : 'grid-cols-[minmax(0,1fr)_74px]'
+                      }`}
                     >
                       <label className="grid min-w-0 cursor-pointer grid-cols-[22px_40px_minmax(0,1fr)] items-center gap-2.5">
                         <input
@@ -642,9 +974,16 @@ export function AccessibilityPanel({
                           tint={product.tint}
                           borderTint={product.borderTint}
                         />
-                        <span className="break-words text-[0.94rem] font-bold leading-snug text-[var(--ink)]">
-                          {product.name}
-                        </span>
+                        <div className="min-w-0">
+                          <span className="block break-words text-[0.94rem] font-bold leading-snug text-[var(--ink)]">
+                            {product.name}
+                          </span>
+                          {product.isShared && (
+                            <span className="mt-0.5 inline-block rounded-md bg-[#eef2ff] px-1.5 py-0.5 text-[0.7rem] font-extrabold text-[var(--brand-dark)]">
+                              Κοινό{product.createdByLabel ? ` · ${product.createdByLabel}` : ''}
+                            </span>
+                          )}
+                        </div>
                       </label>
                       <DecimalEuroInput
                         value={product.price}
@@ -653,6 +992,25 @@ export function AccessibilityPanel({
                         onCommit={(nextPrice) => onProductPriceChange(product.id, nextPrice)}
                         className="min-h-[40px] w-full rounded-lg border border-[#c8d0e0] bg-white px-2 py-1 text-center text-[0.95rem] font-extrabold tabular-nums text-[var(--ink)]"
                       />
+                      {canDelete && onDeleteSharedProduct && (
+                        <button
+                          type="button"
+                          disabled={deletingId === product.id}
+                          aria-label={`Διαγραφή ${product.name}`}
+                          title="Διαγραφή κοινού προϊόντος"
+                          onClick={async () => {
+                            setDeletingId(product.id);
+                            try {
+                              await onDeleteSharedProduct(product.id);
+                            } finally {
+                              setDeletingId(null);
+                            }
+                          }}
+                          className="grid min-h-[38px] min-w-[38px] place-items-center rounded-lg border border-[#f3d1cd] bg-[#fff5f5] text-[0.95rem] text-[#b42318] transition hover:bg-[#fee4e2] disabled:opacity-45"
+                        >
+                          🗑️
+                        </button>
+                      )}
                     </div>
                   );
                 })}

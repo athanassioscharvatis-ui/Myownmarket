@@ -1,0 +1,112 @@
+{
+  "entities": {
+    "SharedProduct": {
+      "title": "SharedProduct",
+      "description": "A teacher-created supermarket product shared across educators and students.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the shared product.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the product in Greek or Latin script.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "priceCents": {
+          "type": "integer",
+          "description": "Product price in euro cents (multiples of 10, between 10 and 50000)."
+        },
+        "image": {
+          "type": "string",
+          "description": "HTTPS image URL for the product or empty string for fallback icon.",
+          "maxLength": 2048
+        },
+        "tint": {
+          "type": "string",
+          "description": "Hex background tint color for the product card.",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^#[0-9a-fA-F]{3,8}$"
+        },
+        "borderTint": {
+          "type": "string",
+          "description": "Hex border tint color for the product card.",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^#[0-9a-fA-F]{3,8}$"
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether the product is visible in the public classroom catalog."
+        },
+        "createdByUid": {
+          "type": "string",
+          "description": "UID of the authenticated teacher who created the product.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdByLabel": {
+          "type": "string",
+          "description": "Non-PII teacher display label.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the product was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the product was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "priceCents",
+        "image",
+        "tint",
+        "borderTint",
+        "isPublic",
+        "createdByUid",
+        "createdByLabel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Marker document granting catalog admin permissions to a verified educator UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "UID of the administrator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": ["uid"]
+    }
+  },
+  "firestore": {
+    "/shared_products/{productId}": {
+      "schema": { "$ref": "#/entities/SharedProduct" },
+      "description": "Publicly readable classroom product catalog managed by verified educators."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Read-only admin role markers for educator catalog moderation."
+    }
+  }
+}
