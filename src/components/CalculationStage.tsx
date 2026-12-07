@@ -31,9 +31,9 @@ export const CalculationStage = forwardRef<HTMLHeadingElement, CalculationStageP
     { isActive = true, allProducts, basket, total, onBackToShop, onContinueToPayment },
     headingRef
   ) {
-    const chosenProducts = allProducts.filter((p) => (basket[p.name] || 0) > 0);
+    const chosenProducts = allProducts.filter((p) => (basket[p.id] || 0) > 0);
     const expandedItems = allProducts.flatMap((product) =>
-      Array.from({ length: basket[product.name] || 0 }, () => product)
+      Array.from({ length: basket[product.id] || 0 }, () => product)
     );
     const needsCalculation = expandedItems.length > 1;
     const basketSignature = expandedItems
@@ -283,7 +283,7 @@ export const CalculationStage = forwardRef<HTMLHeadingElement, CalculationStageP
         <div className="surface-shadow focus-panel mx-auto max-w-[740px] rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[0_18px_50px_rgba(38,49,88,0.09)] sm:p-7">
           <div className="mb-5 divide-y divide-dashed divide-[#dde3ee] rounded-[14px] bg-[#f6f7fc] px-4 py-1.5">
             {chosenProducts.map((product) => {
-              const qty = basket[product.name];
+              const qty = basket[product.id];
               return (
                 <div
                   key={product.id}

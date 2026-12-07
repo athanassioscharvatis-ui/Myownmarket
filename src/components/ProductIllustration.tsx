@@ -44,7 +44,7 @@ export function ProductIllustration({
 
   const dims =
     size === 'card'
-      ? 'h-[96px] w-[96px] sm:h-[104px] sm:w-[104px] rounded-[16px] p-1'
+      ? 'h-[88px] w-[88px] sm:h-[96px] sm:w-[96px] rounded-[16px] p-1'
       : 'h-10 w-10 rounded-[10px] p-0.5';
 
   const innerRadius = size === 'card' ? 'rounded-[12px]' : 'rounded-[7px]';

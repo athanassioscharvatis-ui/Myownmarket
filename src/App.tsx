@@ -27,7 +27,7 @@ import {
   signInTeacherWithGoogle,
   signOutTeacher,
   subscribeAuth,
-  subscribeSharedProducts,
+  subscribeUserProducts,
   updateSharedProductPrice,
   type CreateSharedProductInput,
 } from './firebase';
@@ -42,6 +42,14 @@ import type {
   WalletCounts,
   WalletOverpayMode,
 } from './types/supermarket';
+import {
+  APP_SPEECH_RESET_EVENT,
+  AutoReadProvider,
+  AutoReadScope,
+  speakGreekText,
+  stopAllGreekSpeech,
+  useGreekVoiceStatus,
+} from './utils/greekSpeech';
 
 const STAGE_INSTRUCTIONS: Record<Stage, { title: string; subtitle: string }> = {
   shop: {
@@ -85,6 +93,7 @@ interface SavedSettings {
   budgetMode?: BudgetMode;
   shoppingListEnabled?: boolean;
   shoppingList?: Record<string, number>;
+  autoReadEnabled?: boolean;
 }
 
 function loadSavedSettings(): SavedSettings {
@@ -145,15 +154,20 @@ export default function App() {
 
   useEffect(() => {
     if (!authReady) return;
-    return subscribeSharedProducts(
+    if (!authUser || !authUser.emailVerified) {
+      setSharedProducts([]);
+      return;
+    }
+    return subscribeUserProducts(
+      authUser.uid,
       (items) => {
         setSharedProducts(items);
       },
       () => {
-        setCaregiverNotice('Δεν ήταν δυνατή η φόρτωση των κοινών προϊόντων από το cloud.');
+        setCaregiverNotice('Δεν ήταν δυνατή η φόρτωση των πρόσθετων προϊόντων από το cloud.');
       }
     );
-  }, [authReady]);
+  }, [authReady, authUser]);
 
   const products = useMemo<Product[]>(() => {
     const merged = [...INITIAL_PRODUCTS, ...sharedProducts];
@@ -200,6 +214,9 @@ export default function App() {
       ? initialSaved.shoppingList
       : {}
   );
+  const [autoReadEnabled, setAutoReadEnabled] = useState<boolean>(() =>
+    typeof initialSaved.autoReadEnabled === 'boolean' ? initialSaved.autoReadEnabled : true
+  );
 
   const [stage, setStage] = useState<Stage>('shop');
   const [basket, setBasket] = useState<Record<string, number>>({});
@@ -212,6 +229,7 @@ export default function App() {
   const [paidAmount, setPaidAmount] = useState(0);
 
   const [speaking, setSpeaking] = useState(false);
+  const [speechFailed, setSpeechFailed] = useState(false);
   const [restartOpen, setRestartOpen] = useState(false);
 
   const stageHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -219,17 +237,28 @@ export default function App() {
   const hasNavigatedRef = useRef(false);
   const scrollTargetRef = useRef<'top' | 'step'>('step');
 
-  const speechSupported =
-    typeof window !== 'undefined' &&
-    'speechSynthesis' in window &&
-    'SpeechSynthesisUtterance' in window;
+  const { speechSupported, voiceStatus } = useGreekVoiceStatus();
 
   const stopSpeech = useCallback(() => {
-    if (speechSupported) {
-      window.speechSynthesis.cancel();
-    }
+    stopAllGreekSpeech();
     setSpeaking(false);
-  }, [speechSupported]);
+  }, []);
+
+  useEffect(() => {
+    const handleReset = (event: Event) => {
+      const detail = (event as CustomEvent<{ sourceId?: string | null }>).detail;
+      if (detail?.sourceId !== 'main-instructions') {
+        setSpeaking(false);
+      }
+    };
+    const handleSpeechFailed = () => setSpeechFailed(true);
+    window.addEventListener(APP_SPEECH_RESET_EVENT, handleReset);
+    window.addEventListener('supermarket-speech-failed', handleSpeechFailed);
+    return () => {
+      window.removeEventListener(APP_SPEECH_RESET_EVENT, handleReset);
+      window.removeEventListener('supermarket-speech-failed', handleSpeechFailed);
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -244,6 +273,7 @@ export default function App() {
         budgetMode,
         shoppingListEnabled,
         shoppingList,
+        autoReadEnabled,
       };
       window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -260,6 +290,7 @@ export default function App() {
     budgetMode,
     shoppingListEnabled,
     shoppingList,
+    autoReadEnabled,
   ]);
 
   useEffect(() => {
@@ -303,7 +334,7 @@ export default function App() {
   const basketTotal = useMemo(
     () =>
       fromCents(
-        products.reduce((sum, p) => sum + (basket[p.name] || 0) * toCents(p.price), 0)
+        products.reduce((sum, p) => sum + (basket[p.id] || 0) * toCents(p.price), 0)
       ),
     [products, basket]
   );
@@ -340,9 +371,11 @@ export default function App() {
 
     if (isCurrentlyEnabled && targetProduct) {
       const nextBasket = { ...basket };
-      delete nextBasket[targetProduct.name];
+      delete nextBasket[targetProduct.id];
       setBasket(nextBasket);
-      setBasketHistory((prev) => prev.filter((action) => action.name !== targetProduct.name));
+      setBasketHistory((prev) => prev.filter((action) => action.productId !== targetProduct.id));
+      setChangeKey((k) => k + 1);
+      setCashierKey((k) => k + 1);
       setShoppingList((prev) => {
         if (!(id in prev)) return prev;
         const copy = { ...prev };
@@ -378,7 +411,7 @@ export default function App() {
     const updatedProducts = products.map((p) => (p.id === id ? { ...p, price } : p));
     if (stage === 'change' || stage === 'cashier') {
       const nextTotalCents = updatedProducts.reduce(
-        (sum, p) => sum + (basket[p.name] || 0) * toCents(p.price),
+        (sum, p) => sum + (basket[p.id] || 0) * toCents(p.price),
         0
       );
       if (nextTotalCents > toCents(paidAmount)) {
@@ -389,6 +422,9 @@ export default function App() {
           setCalculationKey((k) => k + 1);
           navigateToStage('calculation');
         }
+      } else if (stage === 'cashier' && nextTotalCents === toCents(paidAmount)) {
+        setChangeKey((k) => k + 1);
+        navigateToStage('change');
       }
     }
   };
@@ -421,7 +457,29 @@ export default function App() {
   const handleSignOutTeacher = async () => {
     setAuthBusy(true);
     try {
+      const privateIds = new Set(sharedProducts.map((p) => p.id));
       await signOutTeacher();
+      if (privateIds.size > 0) {
+        const nextBasket: Record<string, number> = {};
+        for (const [productId, qty] of Object.entries(basket)) {
+          if (!privateIds.has(productId)) nextBasket[productId] = qty;
+        }
+        setBasket(nextBasket);
+        setBasketHistory((prev) => prev.filter((action) => !privateIds.has(action.productId)));
+        setChangeKey((k) => k + 1);
+        setCashierKey((k) => k + 1);
+        setShoppingList((prev) => {
+          const copy: Record<string, number> = {};
+          for (const [id, qty] of Object.entries(prev)) {
+            if (!privateIds.has(id)) copy[id] = qty;
+          }
+          return copy;
+        });
+        const remainingCount = Object.values(nextBasket).reduce((sum, q) => sum + q, 0);
+        if (remainingCount === 0 && stage !== 'shop') {
+          navigateToStage('shop');
+        }
+      }
     } finally {
       setAuthBusy(false);
     }
@@ -467,9 +525,11 @@ export default function App() {
     });
 
     const nextBasket = { ...basket };
-    delete nextBasket[targetProduct.name];
+    delete nextBasket[targetProduct.id];
     setBasket(nextBasket);
-    setBasketHistory((prev) => prev.filter((action) => action.name !== targetProduct.name));
+    setBasketHistory((prev) => prev.filter((action) => action.productId !== targetProduct.id));
+    setChangeKey((k) => k + 1);
+    setCashierKey((k) => k + 1);
     setShoppingList((prev) => {
       if (!(id in prev)) return prev;
       const copy = { ...prev };
@@ -483,31 +543,37 @@ export default function App() {
     setCaregiverNotice('');
   };
 
-  const handleAddProduct = (name: string) => {
+  const handleAddProduct = (productId: string) => {
     setCaregiverNotice('');
-    setBasket((prev) => ({ ...prev, [name]: (prev[name] || 0) + 1 }));
-    setBasketHistory((prev) => [...prev, { name, delta: 1 }]);
+    setBasket((prev) => ({ ...prev, [productId]: (prev[productId] || 0) + 1 }));
+    setBasketHistory((prev) => [...prev, { productId, delta: 1 }]);
+    setChangeKey((k) => k + 1);
+    setCashierKey((k) => k + 1);
   };
 
-  const handleChangeQuantity = (name: string, delta: number) => {
+  const handleChangeQuantity = (productId: string, delta: number) => {
     setBasket((prev) => {
-      const current = prev[name] || 0;
+      const current = prev[productId] || 0;
       const nextQty = current + delta;
       const copy = { ...prev };
-      if (nextQty <= 0) delete copy[name];
-      else copy[name] = nextQty;
+      if (nextQty <= 0) delete copy[productId];
+      else copy[productId] = nextQty;
       return copy;
     });
-    setBasketHistory((prev) => [...prev, { name, delta }]);
+    setBasketHistory((prev) => [...prev, { productId, delta }]);
+    setChangeKey((k) => k + 1);
+    setCashierKey((k) => k + 1);
   };
 
-  const handleRemoveProduct = (name: string) => {
+  const handleRemoveProduct = (productId: string) => {
     setBasket((prev) => {
       const copy = { ...prev };
-      delete copy[name];
+      delete copy[productId];
       return copy;
     });
-    setBasketHistory((prev) => prev.filter((action) => action.name !== name));
+    setBasketHistory((prev) => prev.filter((action) => action.productId !== productId));
+    setChangeKey((k) => k + 1);
+    setCashierKey((k) => k + 1);
   };
 
   const handleUndoProduct = () => {
@@ -515,14 +581,83 @@ export default function App() {
     if (!action) return;
     setBasketHistory((prev) => prev.slice(0, -1));
     setBasket((prev) => {
-      const current = prev[action.name] || 0;
+      const current = prev[action.productId] || 0;
       const nextQty = current - action.delta;
       const copy = { ...prev };
-      if (nextQty <= 0) delete copy[action.name];
-      else copy[action.name] = nextQty;
+      if (nextQty <= 0) delete copy[action.productId];
+      else copy[action.productId] = nextQty;
       return copy;
     });
+    setChangeKey((k) => k + 1);
+    setCashierKey((k) => k + 1);
   };
+
+  const buildStageSpeechText = useCallback(
+    (targetStage: Stage) => {
+      const { title } = STAGE_INSTRUCTIONS[targetStage];
+      let { subtitle } = STAGE_INSTRUCTIONS[targetStage];
+
+      if (targetStage === 'shop') {
+        const listItemsText = shoppingListEnabled
+          ? visibleProducts
+              .filter((p) => (shoppingList[p.id] || 0) > 0)
+              .map((p) => `${shoppingList[p.id]} ${p.name}`)
+              .join(', ')
+          : '';
+        const extraParts: string[] = [];
+        if (listItemsText) extraParts.push(`Λίστα αγορών: ${listItemsText}.`);
+        if (activeBudget !== null) {
+          extraParts.push(`Προϋπολογισμός: μέχρι ${formatEuro(activeBudget)}.`);
+        }
+        if (extraParts.length > 0) {
+          subtitle = `${subtitle} ${extraParts.join(' ')}`;
+        }
+      } else if (targetStage === 'calculation') {
+        const totalItemsCount = Object.values(basket).reduce((sum, qty) => sum + qty, 0);
+        if (totalItemsCount <= 1) {
+          subtitle = 'Επέλεξες μόνο ένα προϊόν, οπότε δεν χρειάζεται πράξη.';
+        }
+      }
+
+      return `${title}. ${subtitle}`;
+    },
+    [activeBudget, basket, shoppingList, shoppingListEnabled, visibleProducts]
+  );
+
+  const buildStageSpeechTextRef = useRef(buildStageSpeechText);
+  buildStageSpeechTextRef.current = buildStageSpeechText;
+
+  const speakStageInstructions = useCallback(
+    (targetStage: Stage, isAuto: boolean) => {
+      if (!speechSupported) return;
+      const text = buildStageSpeechTextRef.current(targetStage);
+      setSpeaking(true);
+      const started = speakGreekText(text, {
+        sourceId: 'main-instructions',
+        isAuto,
+        onEnd: () => setSpeaking(false),
+        onError: (isRealFailure) => {
+          setSpeaking(false);
+          if (isRealFailure) {
+            setSpeechFailed(true);
+          }
+        },
+      });
+      if (!started) {
+        setSpeaking(false);
+      }
+    },
+    [speechSupported]
+  );
+
+  useEffect(() => {
+    if (!autoReadEnabled) {
+      stopSpeech();
+      return;
+    }
+    if (!speechSupported) return;
+    speakStageInstructions(stage, true);
+  }, [stage, autoReadEnabled, speechSupported, speakStageInstructions, stopSpeech]);
 
   const handleToggleSpeak = () => {
     if (!speechSupported) return;
@@ -530,38 +665,7 @@ export default function App() {
       stopSpeech();
       return;
     }
-    let { title, subtitle } = STAGE_INSTRUCTIONS[stage];
-
-    if (stage === 'shop') {
-      const listItemsText = shoppingListEnabled
-        ? products
-            .filter((p) => (shoppingList[p.id] || 0) > 0)
-            .map((p) => `${shoppingList[p.id]} ${p.name}`)
-            .join(', ')
-        : '';
-      const extraParts: string[] = [];
-      if (listItemsText) extraParts.push(`Λίστα αγορών: ${listItemsText}.`);
-      if (activeBudget !== null) {
-        extraParts.push(`Προϋπολογισμός: μέχρι ${formatEuro(activeBudget)}.`);
-      }
-      if (extraParts.length > 0) {
-        subtitle = `${subtitle} ${extraParts.join(' ')}`;
-      }
-    } else if (stage === 'calculation') {
-      const totalItemsCount = Object.values(basket).reduce((sum, qty) => sum + qty, 0);
-      if (totalItemsCount <= 1) {
-        subtitle = 'Επέλεξες μόνο ένα προϊόν, οπότε δεν χρειάζεται πράξη.';
-      }
-    }
-
-    const text = `${title}. ${subtitle}`;
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'el-GR';
-    utterance.onend = () => setSpeaking(false);
-    utterance.onerror = () => setSpeaking(false);
-    window.speechSynthesis.cancel();
-    setSpeaking(true);
-    window.speechSynthesis.speak(utterance);
+    speakStageInstructions(stage, false);
   };
 
   const handleConfirmRestart = () => {
@@ -594,6 +698,7 @@ export default function App() {
     setBudgetMode('none');
     setShoppingListEnabled(false);
     setShoppingList({});
+    setAutoReadEnabled(true);
   };
 
   const isFocusMode = stage !== 'shop';
@@ -603,171 +708,189 @@ export default function App() {
     <div className="flex min-h-screen flex-col bg-[var(--canvas)]">
       {!isFocusMode && <Header onRestartClick={() => setRestartOpen(true)} />}
 
-      <main
-        className={`mx-auto mb-14 w-[min(1440px,calc(100%-24px))] flex-1 sm:w-[min(1440px,calc(100%-36px))] ${
-          isFocusMode ? 'mt-4 sm:mt-6' : 'mt-6'
-        }`}
-      >
-        <div
-          ref={focusTopRef}
-          className={`scroll-mt-4 grid grid-cols-1 items-start gap-5 md:grid-cols-[236px_minmax(0,1fr)] ${
-            showRightWallet ? 'lg:grid-cols-[236px_minmax(0,1fr)_268px]' : ''
+      <AutoReadProvider enabled={autoReadEnabled}>
+        <main
+          className={`mx-auto mb-14 w-[min(1440px,calc(100%-24px))] flex-1 sm:w-[min(1440px,calc(100%-36px))] 2xl:w-[min(1640px,calc(100%-40px))] ${
+            isFocusMode ? 'mt-4 sm:mt-6' : 'mt-6'
           }`}
         >
-          <aside className="flex flex-col gap-3.5 md:sticky md:top-5">
-            <AccessibilityPanel
-              speechSupported={speechSupported}
-              speaking={speaking}
-              onToggleSpeak={handleToggleSpeak}
-              walletOverpayMode={walletOverpayMode}
-              onWalletOverpayModeChange={setWalletOverpayMode}
-              cashierFirstOfferMode={cashierFirstOfferMode}
-              onCashierFirstOfferModeChange={setCashierFirstOfferMode}
-              cashierAllowedCents={cashierAllowedCents}
-              onToggleCashierAllowedCent={handleToggleCashierAllowedCent}
-              customWallet={customWallet}
-              onCustomWalletChange={setCustomWallet}
-              budgetMode={budgetMode}
-              onBudgetModeChange={setBudgetMode}
-              activeBudget={activeBudget}
-              shoppingListEnabled={shoppingListEnabled}
-              onToggleShoppingList={setShoppingListEnabled}
-              shoppingList={shoppingList}
-              onShoppingListChange={setShoppingList}
-              visibleProducts={visibleProducts}
-              products={products}
-              enabledProductIds={enabledProductIds}
-              onToggleProductEnabled={handleToggleProductEnabled}
-              onProductPriceChange={handleProductPriceChange}
-              caregiverNotice={caregiverNotice}
-              showWalletTotal={showWalletTotal}
-              onToggleShowWalletTotal={setShowWalletTotal}
-              onResetSettings={handleResetSettings}
-              showBrandHeader={isFocusMode}
-              onRestartClick={isFocusMode ? () => setRestartOpen(true) : undefined}
-              authUser={authUser}
-              authBusy={authBusy}
-              onSignInTeacher={handleSignInTeacher}
-              onSignOutTeacher={handleSignOutTeacher}
-              onCreateSharedProduct={handleCreateSharedProduct}
-              onDeleteSharedProduct={handleDeleteSharedProduct}
-            />
-
-            <StepBar stage={stage} />
-          </aside>
-
-          <div className="min-w-0">
-            {stage === 'shop' && (
-              <ShopStage
-                ref={stageHeadingRef}
-                visibleProducts={visibleProducts}
-                allProducts={products}
-                basket={basket}
-                basketHistory={basketHistory}
-                basketTotal={basketTotal}
+          <div
+            ref={focusTopRef}
+            className={`scroll-mt-4 grid grid-cols-1 items-start gap-5 md:grid-cols-[236px_minmax(0,1fr)] ${
+              showRightWallet ? 'lg:grid-cols-[236px_minmax(0,1fr)_268px]' : ''
+            }`}
+          >
+            <aside className="flex flex-col gap-3.5 md:sticky md:top-5">
+              <AccessibilityPanel
+                speechSupported={speechSupported}
+                voiceStatus={voiceStatus}
+                speechFailed={speechFailed}
+                speaking={speaking}
+                onToggleSpeak={handleToggleSpeak}
+                autoReadEnabled={autoReadEnabled}
+                onToggleAutoRead={setAutoReadEnabled}
+                walletOverpayMode={walletOverpayMode}
+                onWalletOverpayModeChange={setWalletOverpayMode}
+                cashierFirstOfferMode={cashierFirstOfferMode}
+                onCashierFirstOfferModeChange={setCashierFirstOfferMode}
+                cashierAllowedCents={cashierAllowedCents}
+                onToggleCashierAllowedCent={handleToggleCashierAllowedCent}
+                customWallet={customWallet}
+                onCustomWalletChange={setCustomWallet}
+                budgetMode={budgetMode}
+                onBudgetModeChange={setBudgetMode}
                 activeBudget={activeBudget}
                 shoppingListEnabled={shoppingListEnabled}
+                onToggleShoppingList={setShoppingListEnabled}
                 shoppingList={shoppingList}
-                onAddProduct={handleAddProduct}
-                onChangeQuantity={handleChangeQuantity}
-                onRemoveProduct={handleRemoveProduct}
-                onUndoProduct={handleUndoProduct}
-                onProceedToCalculation={() => {
-                  if (totalBasketItems <= 1) {
-                    navigateToStage('payment');
-                    return;
-                  }
-                  navigateToStage('calculation');
-                }}
-              />
-            )}
-
-            <div className={stage === 'calculation' ? '' : 'hidden'}>
-              <CalculationStage
-                key={calculationKey}
-                ref={stage === 'calculation' ? stageHeadingRef : undefined}
-                isActive={stage === 'calculation'}
-                allProducts={products}
-                basket={basket}
-                total={basketTotal}
-                onBackToShop={() => navigateToStage('shop')}
-                onContinueToPayment={() => navigateToStage('payment')}
-              />
-            </div>
-
-            <div className={stage === 'payment' ? '' : 'hidden'}>
-              <PaymentStage
-                key={paymentKey}
-                ref={stage === 'payment' ? stageHeadingRef : undefined}
-                total={basketTotal}
-                walletOverpayMode={walletOverpayMode}
-                wallet={customWallet}
+                onShoppingListChange={setShoppingList}
+                visibleProducts={visibleProducts}
+                products={products}
+                enabledProductIds={enabledProductIds}
+                onToggleProductEnabled={handleToggleProductEnabled}
+                onProductPriceChange={handleProductPriceChange}
+                caregiverNotice={caregiverNotice}
                 showWalletTotal={showWalletTotal}
-                onBackToCalculation={() =>
-                  navigateToStage(totalBasketItems <= 1 ? 'shop' : 'calculation')
-                }
-                backButtonLabel={
-                  totalBasketItems <= 1 ? '← Πίσω στις αγορές' : '← Πίσω στον υπολογισμό'
-                }
-                onBackToShop={() => navigateToStage('shop')}
-                onPaymentComplete={(paid) => {
-                  setPaidAmount(paid);
-                  if (toCents(paid) === toCents(basketTotal)) {
-                    navigateToStage('success');
-                    return;
-                  }
-                  navigateToStage('change');
-                }}
+                onToggleShowWalletTotal={setShowWalletTotal}
+                onResetSettings={handleResetSettings}
+                showBrandHeader={isFocusMode}
+                onRestartClick={isFocusMode ? () => setRestartOpen(true) : undefined}
+                authUser={authUser}
+                authBusy={authBusy}
+                onSignInTeacher={handleSignInTeacher}
+                onSignOutTeacher={handleSignOutTeacher}
+                onCreateSharedProduct={handleCreateSharedProduct}
+                onDeleteSharedProduct={handleDeleteSharedProduct}
               />
+
+              <StepBar stage={stage} />
+            </aside>
+
+            <div className="min-w-0">
+              {stage === 'shop' && (
+                <AutoReadScope active={stage === 'shop'}>
+                  <ShopStage
+                    ref={stageHeadingRef}
+                    visibleProducts={visibleProducts}
+                    allProducts={products}
+                    basket={basket}
+                    basketHistory={basketHistory}
+                    basketTotal={basketTotal}
+                    activeBudget={activeBudget}
+                    shoppingListEnabled={shoppingListEnabled}
+                    shoppingList={shoppingList}
+                    onAddProduct={handleAddProduct}
+                    onChangeQuantity={handleChangeQuantity}
+                    onRemoveProduct={handleRemoveProduct}
+                    onUndoProduct={handleUndoProduct}
+                    onProceedToCalculation={() => {
+                      if (totalBasketItems <= 1) {
+                        navigateToStage('payment');
+                        return;
+                      }
+                      navigateToStage('calculation');
+                    }}
+                  />
+                </AutoReadScope>
+              )}
+
+              <AutoReadScope active={stage === 'calculation'}>
+                <div className={stage === 'calculation' ? '' : 'hidden'}>
+                  <CalculationStage
+                    key={calculationKey}
+                    ref={stage === 'calculation' ? stageHeadingRef : undefined}
+                    isActive={stage === 'calculation'}
+                    allProducts={products}
+                    basket={basket}
+                    total={basketTotal}
+                    onBackToShop={() => navigateToStage('shop')}
+                    onContinueToPayment={() => navigateToStage('payment')}
+                  />
+                </div>
+              </AutoReadScope>
+
+              <AutoReadScope active={stage === 'payment'}>
+                <div className={stage === 'payment' ? '' : 'hidden'}>
+                  <PaymentStage
+                    key={paymentKey}
+                    ref={stage === 'payment' ? stageHeadingRef : undefined}
+                    total={basketTotal}
+                    walletOverpayMode={walletOverpayMode}
+                    wallet={customWallet}
+                    showWalletTotal={showWalletTotal}
+                    onBackToCalculation={() =>
+                      navigateToStage(totalBasketItems <= 1 ? 'shop' : 'calculation')
+                    }
+                    backButtonLabel={
+                      totalBasketItems <= 1 ? '← Πίσω στις αγορές' : '← Πίσω στον υπολογισμό'
+                    }
+                    onBackToShop={() => navigateToStage('shop')}
+                    onPaymentComplete={(paid) => {
+                      setPaidAmount(paid);
+                      if (toCents(paid) === toCents(basketTotal)) {
+                        navigateToStage('success');
+                        return;
+                      }
+                      navigateToStage('change');
+                    }}
+                  />
+                </div>
+              </AutoReadScope>
+
+              <AutoReadScope active={stage === 'change'}>
+                <div className={stage === 'change' ? '' : 'hidden'}>
+                  <ChangeStage
+                    key={changeKey}
+                    ref={stage === 'change' ? stageHeadingRef : undefined}
+                    isActive={stage === 'change'}
+                    paid={paidAmount}
+                    total={basketTotal}
+                    cashierAllowedCents={cashierAllowedCents}
+                    onBackToPayment={() => navigateToStage('payment')}
+                    onContinueToCashier={() => navigateToStage('cashier')}
+                    onCompleteSuccess={() => navigateToStage('success')}
+                  />
+                </div>
+              </AutoReadScope>
+
+              <AutoReadScope active={stage === 'cashier'}>
+                <div className={stage === 'cashier' ? '' : 'hidden'}>
+                  <CashierStage
+                    key={cashierKey}
+                    ref={stage === 'cashier' ? stageHeadingRef : undefined}
+                    paid={paidAmount}
+                    total={basketTotal}
+                    cashierFirstOfferMode={cashierFirstOfferMode}
+                    cashierAllowedCents={cashierAllowedCents}
+                    onBackToChange={() => navigateToStage('change')}
+                    onCompleteSuccess={() => navigateToStage('success')}
+                  />
+                </div>
+              </AutoReadScope>
+
+              {stage === 'success' && (
+                <AutoReadScope active={stage === 'success'}>
+                  <SuccessStage
+                    ref={stageHeadingRef}
+                    allProducts={products}
+                    basket={basket}
+                    total={basketTotal}
+                    paid={paidAmount}
+                    onNewPurchase={() => setRestartOpen(true)}
+                  />
+                </AutoReadScope>
+              )}
             </div>
 
-            <div className={stage === 'change' ? '' : 'hidden'}>
-              <ChangeStage
-                key={changeKey}
-                ref={stage === 'change' ? stageHeadingRef : undefined}
-                isActive={stage === 'change'}
-                paid={paidAmount}
-                total={basketTotal}
-                cashierAllowedCents={cashierAllowedCents}
-                onBackToPayment={() => navigateToStage('payment')}
-                onContinueToCashier={() => navigateToStage('cashier')}
-                onCompleteSuccess={() => navigateToStage('success')}
-              />
-            </div>
-
-            <div className={stage === 'cashier' ? '' : 'hidden'}>
-              <CashierStage
-                key={cashierKey}
-                ref={stage === 'cashier' ? stageHeadingRef : undefined}
-                paid={paidAmount}
-                total={basketTotal}
-                cashierFirstOfferMode={cashierFirstOfferMode}
-                cashierAllowedCents={cashierAllowedCents}
-                onBackToChange={() => navigateToStage('change')}
-                onCompleteSuccess={() => navigateToStage('success')}
-              />
-            </div>
-
-            {stage === 'success' && (
-              <SuccessStage
-                ref={stageHeadingRef}
-                allProducts={products}
-                basket={basket}
-                total={basketTotal}
-                paid={paidAmount}
-                onNewPurchase={() => setRestartOpen(true)}
+            {showRightWallet && (
+              <StudentWalletSidebar
+                wallet={customWallet}
+                showTotal={showWalletTotal}
               />
             )}
           </div>
-
-          {showRightWallet && (
-            <StudentWalletSidebar
-              wallet={customWallet}
-              showTotal={showWalletTotal}
-            />
-          )}
-        </div>
-      </main>
+        </main>
+      </AutoReadProvider>
 
       <RestartModal
         open={restartOpen}

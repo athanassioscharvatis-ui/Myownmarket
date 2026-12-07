@@ -667,7 +667,7 @@ export const ChangeStage = forwardRef<HTMLHeadingElement, ChangeStageProps>(
               Έλεγχος απάντησης
             </button>
 
-            {equationSolved && (
+            {equationSolved && changeCents > 0 && (
               <button
                 type="button"
                 onClick={() => {
@@ -687,7 +687,7 @@ export const ChangeStage = forwardRef<HTMLHeadingElement, ChangeStageProps>(
                   clearAutoAdvance();
                   onCompleteSuccess();
                 }}
-                className="min-h-[48px] rounded-xl border border-[var(--line)] bg-[#f0f2f8] px-5 py-2.5 font-black text-[var(--ink)] transition hover:bg-[#e5e8f0]"
+                className="min-h-[48px] rounded-xl bg-[var(--success)] px-5 py-2.5 font-black text-white shadow-[0_7px_15px_rgba(21,128,61,0.2)] transition hover:bg-[#166534]"
               >
                 Ολοκλήρωση αγοράς
               </button>

@@ -1,20 +1,20 @@
 {
   "entities": {
-    "SharedProduct": {
-      "title": "SharedProduct",
-      "description": "A teacher-created supermarket product shared across educators and students.",
+    "UserProduct": {
+      "title": "UserProduct",
+      "description": "A private supermarket product created by an authenticated teacher for their own account.",
       "type": "object",
       "properties": {
         "id": {
           "type": "string",
-          "description": "Unique identifier for the shared product.",
+          "description": "Unique identifier for the product.",
           "minLength": 1,
           "maxLength": 64,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "name": {
           "type": "string",
-          "description": "Display name of the product in Greek or Latin script.",
+          "description": "Display name of the product.",
           "minLength": 1,
           "maxLength": 60
         },
@@ -41,22 +41,27 @@
           "maxLength": 24,
           "pattern": "^#[0-9a-fA-F]{3,8}$"
         },
-        "isPublic": {
-          "type": "boolean",
-          "description": "Whether the product is visible in the public classroom catalog."
+        "category": {
+          "type": "string",
+          "description": "Optional supermarket aisle category identifier.",
+          "minLength": 1,
+          "maxLength": 32,
+          "enum": [
+            "produce",
+            "dairy",
+            "bakery_breakfast",
+            "pantry",
+            "beverages",
+            "hygiene",
+            "other"
+          ]
         },
         "createdByUid": {
           "type": "string",
-          "description": "UID of the authenticated teacher who created the product.",
+          "description": "UID of the authenticated user who owns the product.",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "createdByLabel": {
-          "type": "string",
-          "description": "Non-PII teacher display label.",
-          "minLength": 1,
-          "maxLength": 60
         },
         "createdAt": {
           "type": "string",
@@ -76,37 +81,16 @@
         "image",
         "tint",
         "borderTint",
-        "isPublic",
         "createdByUid",
-        "createdByLabel",
         "createdAt",
         "updatedAt"
       ]
-    },
-    "AdminRecord": {
-      "title": "AdminRecord",
-      "description": "Marker document granting catalog admin permissions to a verified educator UID.",
-      "type": "object",
-      "properties": {
-        "uid": {
-          "type": "string",
-          "description": "UID of the administrator.",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        }
-      },
-      "required": ["uid"]
     }
   },
   "firestore": {
-    "/shared_products/{productId}": {
-      "schema": { "$ref": "#/entities/SharedProduct" },
-      "description": "Publicly readable classroom product catalog managed by verified educators."
-    },
-    "/admins/{adminId}": {
-      "schema": { "$ref": "#/entities/AdminRecord" },
-      "description": "Read-only admin role markers for educator catalog moderation."
+    "/user_products/{productId}": {
+      "schema": { "$ref": "#/entities/UserProduct" },
+      "description": "Private per-user custom products visible and editable only by their creator."
     }
   }
 }

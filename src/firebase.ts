@@ -24,14 +24,12 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
-import { fromCents, toCents } from './data/products';
-import type { Product } from './types/supermarket';
+import { fromCents, isValidProductCategory, toCents } from './data/products';
+import type { Product, ProductCategoryId } from './types/supermarket';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
-
-export const ADMIN_EMAIL = 'athanassios.charvatis@gmail.com';
 
 // Verbatim structural constraints matching firebase-blueprint.json & firestore.rules
 export const PRODUCT_CONSTRAINTS = {
@@ -45,7 +43,6 @@ export const PRODUCT_CONSTRAINTS = {
   httpsUrlPattern: /^https:\/\/.+$/,
   hexMaxLength: 24,
   hexPattern: /^#[0-9a-fA-F]{3,8}$/,
-  createdByLabelMaxLength: 60,
 } as const;
 
 export enum OperationType {
@@ -126,23 +123,12 @@ export async function signOutTeacher(): Promise<void> {
   await signOut(auth);
 }
 
-export function isTeacherAdmin(user: User | null): boolean {
-  if (!user || !user.emailVerified) return false;
-  return user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
-}
-
 export function canEditSharedProduct(product: Product, user: User | null): boolean {
   if (!user || !user.emailVerified || !product.isShared) return false;
-  return product.createdByUid === user.uid || isTeacherAdmin(user);
+  return product.createdByUid === user.uid;
 }
 
-function buildSafeTeacherLabel(user: User): string {
-  const raw = (user.displayName || '').trim();
-  const safe = raw.slice(0, PRODUCT_CONSTRAINTS.createdByLabelMaxLength).trim();
-  return safe.length >= 1 ? safe : 'Εκπαιδευτικός';
-}
-
-export function buildSharedProductId(name: string): string {
+export function buildUserProductId(name: string): string {
   const asciiSlug = name
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -156,15 +142,16 @@ export function buildSharedProductId(name: string): string {
   return candidate.slice(0, PRODUCT_CONSTRAINTS.idMaxLength);
 }
 
-const SHARED_PRODUCTS_COLLECTION = 'shared_products';
+const USER_PRODUCTS_COLLECTION = 'user_products';
 
-export function subscribeSharedProducts(
+export function subscribeUserProducts(
+  uid: string,
   onData: (products: Product[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
   const q = query(
-    collection(db, SHARED_PRODUCTS_COLLECTION),
-    where('isPublic', '==', true),
+    collection(db, USER_PRODUCTS_COLLECTION),
+    where('createdByUid', '==', uid),
     limit(80)
   );
 
@@ -190,10 +177,9 @@ export function subscribeSharedProducts(
           image: typeof data.image === 'string' ? data.image : '',
           tint: typeof data.tint === 'string' ? data.tint : '#eef2ff',
           borderTint: typeof data.borderTint === 'string' ? data.borderTint : '#c7d2fe',
+          category: isValidProductCategory(data.category) ? data.category : 'other',
           isShared: true,
           createdByUid: typeof data.createdByUid === 'string' ? data.createdByUid : undefined,
-          createdByLabel:
-            typeof data.createdByLabel === 'string' ? data.createdByLabel : undefined,
           createdAtMs,
         });
       }
@@ -202,7 +188,7 @@ export function subscribeSharedProducts(
     },
     (error) => {
       try {
-        handleFirestoreError(error, OperationType.LIST, SHARED_PRODUCTS_COLLECTION);
+        handleFirestoreError(error, OperationType.LIST, USER_PRODUCTS_COLLECTION);
       } catch (wrapped) {
         onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
       }
@@ -216,12 +202,13 @@ export interface CreateSharedProductInput {
   image: string;
   tint: string;
   borderTint: string;
+  category?: ProductCategoryId;
 }
 
 export async function createSharedProduct(input: CreateSharedProductInput): Promise<Product> {
   const user = auth.currentUser;
   if (!user || !user.emailVerified) {
-    throw new Error('Χρειάζεται σύνδεση με Google για να προσθέσετε προϊόν στο κοινό κατάστημα.');
+    throw new Error('Χρειάζεται σύνδεση με Google για να προσθέσετε προϊόν στο κατάστημα.');
   }
 
   const trimmedName = input.name.trim().slice(0, PRODUCT_CONSTRAINTS.nameMaxLength);
@@ -234,7 +221,7 @@ export async function createSharedProduct(input: CreateSharedProductInput): Prom
     Math.max(PRODUCT_CONSTRAINTS.minPriceCents, Math.round(toCents(input.price) / 10) * 10)
   );
 
-  let safeImage = input.image.trim();
+  const safeImage = input.image.trim();
   if (safeImage !== '') {
     if (
       !PRODUCT_CONSTRAINTS.httpsUrlPattern.test(safeImage) ||
@@ -248,22 +235,23 @@ export async function createSharedProduct(input: CreateSharedProductInput): Prom
   const borderTint = PRODUCT_CONSTRAINTS.hexPattern.test(input.borderTint)
     ? input.borderTint
     : '#c7d2fe';
+  const category: ProductCategoryId = isValidProductCategory(input.category)
+    ? input.category
+    : 'other';
 
-  const id = buildSharedProductId(trimmedName);
-  const createdByLabel = buildSafeTeacherLabel(user);
-  const docPath = `${SHARED_PRODUCTS_COLLECTION}/${id}`;
+  const id = buildUserProductId(trimmedName);
+  const docPath = `${USER_PRODUCTS_COLLECTION}/${id}`;
 
   try {
-    await setDoc(doc(db, SHARED_PRODUCTS_COLLECTION, id), {
+    await setDoc(doc(db, USER_PRODUCTS_COLLECTION, id), {
       id,
       name: trimmedName,
       priceCents: snappedCents,
       image: safeImage,
       tint,
       borderTint,
-      isPublic: true,
+      category,
       createdByUid: user.uid,
-      createdByLabel,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -278,9 +266,9 @@ export async function createSharedProduct(input: CreateSharedProductInput): Prom
     image: safeImage,
     tint,
     borderTint,
+    category,
     isShared: true,
     createdByUid: user.uid,
-    createdByLabel,
     createdAtMs: Date.now(),
   };
 }
@@ -297,10 +285,10 @@ export async function updateSharedProductPrice(
     PRODUCT_CONSTRAINTS.maxPriceCents,
     Math.max(PRODUCT_CONSTRAINTS.minPriceCents, Math.round(toCents(nextPrice) / 10) * 10)
   );
-  const docPath = `${SHARED_PRODUCTS_COLLECTION}/${productId}`;
+  const docPath = `${USER_PRODUCTS_COLLECTION}/${productId}`;
 
   try {
-    await updateDoc(doc(db, SHARED_PRODUCTS_COLLECTION, productId), {
+    await updateDoc(doc(db, USER_PRODUCTS_COLLECTION, productId), {
       priceCents: snappedCents,
       updatedAt: serverTimestamp(),
     });
@@ -316,9 +304,9 @@ export async function deleteSharedProduct(productId: string): Promise<void> {
   }
   if (!PRODUCT_CONSTRAINTS.idPattern.test(productId)) return;
 
-  const docPath = `${SHARED_PRODUCTS_COLLECTION}/${productId}`;
+  const docPath = `${USER_PRODUCTS_COLLECTION}/${productId}`;
   try {
-    await deleteDoc(doc(db, SHARED_PRODUCTS_COLLECTION, productId));
+    await deleteDoc(doc(db, USER_PRODUCTS_COLLECTION, productId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, docPath);
   }

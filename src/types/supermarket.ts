@@ -16,20 +16,20 @@ export type BudgetMode = 'none' | 'wallet';
 
 export type WalletCounts = Partial<Record<Denomination, number>>;
 
-export type BuiltinProductId =
-  | 'bread'
-  | 'milk'
-  | 'juice'
-  | 'pasta'
-  | 'cheese'
-  | 'cereal'
-  | 'cookies'
-  | 'coffee'
-  | 'honey'
-  | 'olive_oil'
-  | 'yogurt'
-  | 'deodorant'
-  | 'pads';
+export type ProductCategoryId =
+  | 'produce'
+  | 'dairy'
+  | 'bakery_breakfast'
+  | 'pantry'
+  | 'beverages'
+  | 'hygiene'
+  | 'other';
+
+export interface ProductCategoryMeta {
+  id: ProductCategoryId;
+  label: string;
+  icon: string;
+}
 
 export type ProductId = string;
 
@@ -40,6 +40,7 @@ export interface Product {
   image: string;
   tint: string;
   borderTint: string;
+  category: ProductCategoryId;
   isShared?: boolean;
   createdByUid?: string;
   createdByLabel?: string;
@@ -47,7 +48,7 @@ export interface Product {
 }
 
 export interface BasketAction {
-  name: string;
+  productId: ProductId;
   delta: number;
 }
 

@@ -9,6 +9,7 @@ import {
   fromCents,
   getDenominationSpeechLabel,
   parseEuroInput,
+  PRODUCT_CATEGORIES,
   sumMoneyCounts,
   toCents,
 } from '../data/products';
@@ -24,12 +25,15 @@ import type {
   CentDenomination,
   Denomination,
   Product,
+  ProductCategoryId,
   WalletCounts,
   WalletOverpayMode,
 } from '../types/supermarket';
+import type { GreekVoiceStatus } from '../utils/greekSpeech';
 import { findProductPhotosForTitle, pickProductTint } from '../utils/productImageSearch';
 import { EuroVisual } from './EuroVisual';
 import { ProductIllustration } from './ProductIllustration';
+import { TeacherGuideContent } from './TeacherGuideContent';
 import walletImg from '../assets/images/real_leather_wallet_1796287542052.jpg';
 
 interface DecimalEuroInputProps {
@@ -98,8 +102,12 @@ function DecimalEuroInput({
 
 interface AccessibilityPanelProps {
   speechSupported: boolean;
+  voiceStatus?: GreekVoiceStatus;
+  speechFailed?: boolean;
   speaking: boolean;
   onToggleSpeak: () => void;
+  autoReadEnabled: boolean;
+  onToggleAutoRead: (enabled: boolean) => void;
   walletOverpayMode: WalletOverpayMode;
   onWalletOverpayModeChange: (mode: WalletOverpayMode) => void;
   cashierFirstOfferMode: CashierFirstOfferMode;
@@ -136,8 +144,12 @@ interface AccessibilityPanelProps {
 
 export function AccessibilityPanel({
   speechSupported,
+  voiceStatus = 'ready',
+  speechFailed = false,
   speaking,
   onToggleSpeak,
+  autoReadEnabled,
+  onToggleAutoRead,
   walletOverpayMode,
   onWalletOverpayModeChange,
   cashierFirstOfferMode,
@@ -172,10 +184,13 @@ export function AccessibilityPanel({
   onDeleteSharedProduct,
 }: AccessibilityPanelProps) {
   const [caregiverOpen, setCaregiverOpen] = useState(false);
+  const [teacherModalTab, setTeacherModalTab] = useState<'settings' | 'guide'>('settings');
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const modalBodyRef = useRef<HTMLDivElement>(null);
 
   const [newTitle, setNewTitle] = useState('');
   const [newPrice, setNewPrice] = useState(1);
+  const [newCategory, setNewCategory] = useState<ProductCategoryId>('other');
   const [photoCandidates, setPhotoCandidates] = useState<string[]>([]);
   const [photoIndex, setPhotoIndex] = useState(0);
   const [manualImageUrl, setManualImageUrl] = useState('');
@@ -277,16 +292,18 @@ export function AccessibilityPanel({
         image: activePreviewImage,
         tint: previewTint.tint,
         borderTint: previewTint.borderTint,
+        category: newCategory,
       });
       setNewTitle('');
       setNewPrice(1);
+      setNewCategory('other');
       setPhotoCandidates([]);
       setPhotoIndex(0);
       setManualImageUrl('');
       setPhotoCleared(false);
       setPhotoStatus('');
       setCreateFeedback({
-        message: `Το προϊόν «${created.name}» αποθηκεύτηκε στο κοινό κατάστημα για όλους!`,
+        message: `Το προϊόν «${created.name}» προστέθηκε!`,
         good: true,
       });
     } catch (error) {
@@ -370,15 +387,53 @@ export function AccessibilityPanel({
           <span>{speaking ? '■ Σταμάτησε' : '🔊 Άκουσε τις οδηγίες'}</span>
         </button>
 
+        {(speechFailed || voiceStatus === 'missing' || voiceStatus === 'unsupported') && (
+          <button
+            type="button"
+            onClick={() => {
+              setTeacherModalTab('guide');
+              setCaregiverOpen(true);
+              window.requestAnimationFrame(() => {
+                window.setTimeout(() => {
+                  const audioHelp = modalBodyRef.current?.querySelector('#teacher-audio-help');
+                  audioHelp?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 40);
+              });
+            }}
+            className="w-full rounded-lg border border-[var(--warn-border)] bg-[var(--warn-bg)] px-2.5 py-1.5 text-left text-[0.76rem] font-extrabold leading-snug text-[var(--warn-text)] transition hover:bg-[#ffedd5]"
+          >
+            ⚠️ Δεν ακούγονται τα ελληνικά; Δείτε πώς να τα ενεργοποιήσετε →
+          </button>
+        )}
+
         <button
           type="button"
           aria-haspopup="dialog"
-          aria-expanded={caregiverOpen}
-          onClick={() => setCaregiverOpen(true)}
+          aria-expanded={caregiverOpen && teacherModalTab === 'settings'}
+          onClick={() => {
+            setTeacherModalTab('settings');
+            setCaregiverOpen(true);
+          }}
           className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-[var(--brand)]/25 bg-[var(--brand-soft)]/70 px-3.5 py-2 text-left text-[0.88rem] font-black text-[var(--brand-dark)] transition hover:bg-[var(--brand-soft)]"
         >
           <span>⚙️ Ρυθμίσεις εκπαιδευτικού</span>
           <span aria-hidden="true" className="text-[0.85rem]">
+            ↗
+          </span>
+        </button>
+
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={caregiverOpen && teacherModalTab === 'guide'}
+          onClick={() => {
+            setTeacherModalTab('guide');
+            setCaregiverOpen(true);
+          }}
+          className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-xl border border-[var(--line)] bg-white px-3.5 py-1.5 text-left text-[0.84rem] font-black text-[var(--ink)] transition hover:border-[var(--brand)]/35 hover:bg-[#f4f7ff]"
+        >
+          <span>📘 Οδηγίες εκπαιδευτικού</span>
+          <span aria-hidden="true" className="text-[0.82rem] text-[var(--muted)]">
             ↗
           </span>
         </button>
@@ -410,30 +465,86 @@ export function AccessibilityPanel({
       >
         <div className="flex max-h-[88vh] flex-col">
           {/* Modal Header */}
-          <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] bg-[#f8faff] px-5 py-4 sm:px-6">
-            <div>
-              <h2
-                id="caregiverSettingsTitle"
-                className="m-0 text-[1.25rem] font-black text-[var(--ink)]"
+          <div className="border-b border-[var(--line)] bg-[#f8faff] px-5 py-4 sm:px-6">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2
+                  id="caregiverSettingsTitle"
+                  className="m-0 text-[1.22rem] font-black text-[var(--ink)]"
+                >
+                  {teacherModalTab === 'guide'
+                    ? '📘 Οδηγίες χρήσης εκπαιδευτικού'
+                    : '⚙️ Ρυθμίσεις εκπαιδευτικού'}
+                </h2>
+                <p className="mt-0.5 mb-0 text-[0.85rem] font-semibold text-[var(--muted)]">
+                  {teacherModalTab === 'guide'
+                    ? 'Οδηγός λειτουργίας της δραστηριότητας και των επιλογών παραμετροποίησης.'
+                    : 'Προσαρμόστε το πορτοφόλι, τον προϋπολογισμό, τη λίστα αγορών και τα προϊόντα.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCaregiverOpen(false)}
+                aria-label="Κλείσιμο παραθύρου εκπαιδευτικού"
+                className="min-h-[42px] shrink-0 rounded-xl border border-[var(--line)] bg-white px-3.5 py-1.5 text-[0.9rem] font-black text-[var(--ink)] transition hover:bg-[#eef1f8]"
               >
-                ⚙️ Ρυθμίσεις εκπαιδευτικού
-              </h2>
-              <p className="mt-0.5 mb-0 text-[0.86rem] font-semibold text-[var(--muted)]">
-                Προσαρμόστε το πορτοφόλι, τον προϋπολογισμό, τη λίστα αγορών και τα προϊόντα.
-              </p>
+                ✕ Κλείσιμο
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setCaregiverOpen(false)}
-              aria-label="Κλείσιμο ρυθμίσεων"
-              className="min-h-[42px] shrink-0 rounded-xl border border-[var(--line)] bg-white px-3.5 py-1.5 text-[0.9rem] font-black text-[var(--ink)] transition hover:bg-[#eef1f8]"
+
+            <div
+              role="tablist"
+              aria-label="Καρτέλες εκπαιδευτικού"
+              className="mt-3 inline-flex rounded-xl border border-[var(--line)] bg-white p-1"
             >
-              ✕ Κλείσιμο
-            </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={teacherModalTab === 'settings'}
+                onClick={() => {
+                  setTeacherModalTab('settings');
+                  modalBodyRef.current?.scrollTo({ top: 0 });
+                }}
+                className={`min-h-[36px] rounded-lg px-3.5 py-1 text-[0.85rem] font-black transition ${
+                  teacherModalTab === 'settings'
+                    ? 'bg-[var(--brand)] text-white shadow-sm'
+                    : 'text-[var(--muted)] hover:bg-[#f4f6fc] hover:text-[var(--ink)]'
+                }`}
+              >
+                ⚙️ Ρυθμίσεις
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={teacherModalTab === 'guide'}
+                onClick={() => {
+                  setTeacherModalTab('guide');
+                  modalBodyRef.current?.scrollTo({ top: 0 });
+                }}
+                className={`min-h-[36px] rounded-lg px-3.5 py-1 text-[0.85rem] font-black transition ${
+                  teacherModalTab === 'guide'
+                    ? 'bg-[var(--brand)] text-white shadow-sm'
+                    : 'text-[var(--muted)] hover:bg-[#f4f6fc] hover:text-[var(--ink)]'
+                }`}
+              >
+                📘 Οδηγίες χρήσης
+              </button>
+            </div>
           </div>
 
           {/* Modal Scrollable Body */}
-          <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
+          <div ref={modalBodyRef} className="flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
+            {teacherModalTab === 'guide' ? (
+              <TeacherGuideContent
+                voiceStatus={voiceStatus}
+                speechFailed={speechFailed}
+                onSwitchToSettings={() => {
+                  setTeacherModalTab('settings');
+                  modalBodyRef.current?.scrollTo({ top: 0 });
+                }}
+              />
+            ) : (
+              <>
             {/* 1. Wallet & Change Rules */}
             <div className="rounded-2xl border border-[var(--line)] bg-[#f8f9fd] p-4">
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -625,6 +736,28 @@ export function AccessibilityPanel({
               )}
             </div>
 
+            {/* 3b. Automatic Speech Reading */}
+            <div className="rounded-2xl border border-[var(--line)] bg-[#f8f9fd] p-4">
+              <button
+                type="button"
+                aria-pressed={autoReadEnabled}
+                onClick={() => onToggleAutoRead(!autoReadEnabled)}
+                className={`flex min-h-[46px] w-full items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-[0.9rem] font-extrabold transition ${
+                  autoReadEnabled
+                    ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand-dark)] shadow-[inset_0_0_0_1px_var(--brand)]'
+                    : 'border-[var(--line)] bg-white text-[var(--ink)] hover:bg-[#eef1f8]'
+                }`}
+              >
+                <span>🔊 Αυτόματη ανάγνωση βημάτων, μηνυμάτων &amp; υποδείξεων</span>
+                <span className="shrink-0 text-[0.84rem] font-black">
+                  {autoReadEnabled ? '✓ Ναι (ενεργή)' : 'Όχι (χειροκίνητα)'}
+                </span>
+              </button>
+              <p className="mt-2 mb-0 text-[0.82rem] font-semibold text-[var(--muted)]">
+                Όταν είναι ενεργή, η εφαρμογή διαβάζει αυτόματα τις οδηγίες κάθε βήματος, τα μηνύματα ελέγχου και τις υποδείξεις. Ο μαθητής μπορεί να πατήσει «■ Σταμάτησε» ή «🔊 Άκουσε τις οδηγίες» ανά πάσα στιγμή.
+              </p>
+            </div>
+
             {/* 4. Shopping List Mission */}
             <div className="rounded-2xl border border-[var(--line)] bg-[#f8f9fd] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -687,58 +820,74 @@ export function AccessibilityPanel({
                     </p>
                   )}
 
-                  <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
-                    {visibleProducts.map((product) => {
-                      const qty = shoppingList[product.id] || 0;
+                  <div className="mt-3 space-y-3.5">
+                    {PRODUCT_CATEGORIES.map((category) => {
+                      const catProducts = visibleProducts.filter(
+                        (p) => (p.category || 'other') === category.id
+                      );
+                      if (catProducts.length === 0) return null;
                       return (
-                        <div
-                          key={product.id}
-                          className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 ${
-                            qty > 0
-                              ? 'border-[var(--brand)] bg-white'
-                              : 'border-[var(--line)] bg-white/75'
-                          }`}
-                        >
-                          <div className="flex min-w-0 items-center gap-2">
-                            <ProductIllustration
-                              id={product.id}
-                              name={product.name}
-                              image={product.image}
-                              size="thumb"
-                              tint={product.tint}
-                              borderTint={product.borderTint}
-                            />
-                            <div className="min-w-0">
-                              <div className="truncate text-[0.88rem] font-bold text-[var(--ink)]">
-                                {product.name}
-                              </div>
-                              <div className="text-[0.78rem] font-extrabold tabular-nums text-[var(--brand-dark)]">
-                                {formatEuro(product.price)}
-                              </div>
-                            </div>
+                        <div key={category.id}>
+                          <div className="mb-1.5 flex items-center gap-1.5 text-[0.82rem] font-black text-[var(--brand-dark)]">
+                            <span aria-hidden="true">{category.icon}</span>
+                            <span>{category.label}</span>
                           </div>
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
+                            {catProducts.map((product) => {
+                              const qty = shoppingList[product.id] || 0;
+                              return (
+                                <div
+                                  key={product.id}
+                                  className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 ${
+                                    qty > 0
+                                      ? 'border-[var(--brand)] bg-white'
+                                      : 'border-[var(--line)] bg-white/75'
+                                  }`}
+                                >
+                                  <div className="flex min-w-0 items-center gap-2">
+                                    <ProductIllustration
+                                      id={product.id}
+                                      name={product.name}
+                                      image={product.image}
+                                      size="thumb"
+                                      tint={product.tint}
+                                      borderTint={product.borderTint}
+                                    />
+                                    <div className="min-w-0">
+                                      <div className="truncate text-[0.88rem] font-bold text-[var(--ink)]">
+                                        {product.name}
+                                      </div>
+                                      <div className="text-[0.78rem] font-extrabold tabular-nums text-[var(--brand-dark)]">
+                                        {formatEuro(product.price)}
+                                      </div>
+                                    </div>
+                                  </div>
 
-                          <div className="flex shrink-0 items-center gap-1">
-                            <button
-                              type="button"
-                              disabled={qty === 0}
-                              aria-label={`Μείωση ${product.name} στη λίστα`}
-                              onClick={() => handleAdjustShoppingItem(product.id, -1)}
-                              className="min-h-[34px] min-w-[34px] rounded-lg border border-[#cbd5e1] bg-[#f2f4ff] font-black text-[var(--brand-dark)] transition hover:bg-[#e1e6ff] disabled:cursor-not-allowed disabled:opacity-45"
-                            >
-                              −
-                            </button>
-                            <span className="min-w-[18px] text-center text-[0.9rem] font-black tabular-nums">
-                              {qty}
-                            </span>
-                            <button
-                              type="button"
-                              aria-label={`Αύξηση ${product.name} στη λίστα`}
-                              onClick={() => handleAdjustShoppingItem(product.id, 1)}
-                              className="min-h-[34px] min-w-[34px] rounded-lg border border-[#cbd5e1] bg-[#f2f4ff] font-black text-[var(--brand-dark)] transition hover:bg-[#e1e6ff]"
-                            >
-                              ＋
-                            </button>
+                                  <div className="flex shrink-0 items-center gap-1">
+                                    <button
+                                      type="button"
+                                      disabled={qty === 0}
+                                      aria-label={`Μείωση ${product.name} στη λίστα`}
+                                      onClick={() => handleAdjustShoppingItem(product.id, -1)}
+                                      className="min-h-[34px] min-w-[34px] rounded-lg border border-[#cbd5e1] bg-[#f2f4ff] font-black text-[var(--brand-dark)] transition hover:bg-[#e1e6ff] disabled:cursor-not-allowed disabled:opacity-45"
+                                    >
+                                      −
+                                    </button>
+                                    <span className="min-w-[18px] text-center text-[0.9rem] font-black tabular-nums">
+                                      {qty}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      aria-label={`Αύξηση ${product.name} στη λίστα`}
+                                      onClick={() => handleAdjustShoppingItem(product.id, 1)}
+                                      className="min-h-[34px] min-w-[34px] rounded-lg border border-[#cbd5e1] bg-[#f2f4ff] font-black text-[var(--brand-dark)] transition hover:bg-[#e1e6ff]"
+                                    >
+                                      ＋
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
                       );
@@ -783,10 +932,10 @@ export function AccessibilityPanel({
                   <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
                       <p className="m-0 text-[0.9rem] font-black text-[var(--ink)]">
-                        ➕ Δημιουργία νέου κοινού προϊόντος (Cloud)
+                        ➕ Δημιουργία προϊόντος
                       </p>
                       <p className="mt-0.5 mb-0 text-[0.8rem] font-semibold text-[var(--muted)]">
-                        Συνδεθείτε με Google για να προσθέτετε προϊόντα με αυτόματη εικόνα που θα βλέπουν όλοι οι συνάδελφοι και οι μαθητές.
+                        Συνδεθείτε με Google για να προσθέτετε προϊόντα.
                       </p>
                     </div>
                     {onSignInTeacher && (
@@ -803,7 +952,7 @@ export function AccessibilityPanel({
                 ) : (
                   <div>
                     <p className="mb-2.5 text-[0.92rem] font-black text-[var(--brand-dark)]">
-                      ➕ Προσθήκη νέου κοινού προϊόντος
+                      ➕ Δημιουργία προϊόντος
                     </p>
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-[108px_minmax(0,1fr)] sm:items-start">
@@ -830,7 +979,7 @@ export function AccessibilityPanel({
 
                       {/* Title, Price, Image Controls */}
                       <div className="space-y-2.5">
-                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[minmax(0,1fr)_96px]">
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[minmax(0,1fr)_180px_96px]">
                           <label className="grid gap-1 text-[0.8rem] font-extrabold text-[var(--ink)]">
                             Τίτλος προϊόντος
                             <input
@@ -842,9 +991,26 @@ export function AccessibilityPanel({
                                 setPhotoCleared(false);
                                 setCreateFeedback(null);
                               }}
-                              placeholder="π.χ. Μπανάνες, Τυρόπιτα, Σαμπουάν"
+                              placeholder="π.χ. Αχλάδια, Τυρόπιτα"
                               className="min-h-[42px] w-full rounded-lg border border-[#c8d0e0] bg-white px-3 py-1.5 text-[0.92rem] font-bold text-[var(--ink)]"
                             />
+                          </label>
+
+                          <label className="grid gap-1 text-[0.8rem] font-extrabold text-[var(--ink)]">
+                            Κατηγορία
+                            <select
+                              value={newCategory}
+                              onChange={(e) =>
+                                setNewCategory(e.target.value as ProductCategoryId)
+                              }
+                              className="min-h-[42px] w-full rounded-lg border border-[#c8d0e0] bg-white px-2.5 py-1.5 text-[0.88rem] font-bold text-[var(--ink)]"
+                            >
+                              {PRODUCT_CATEGORIES.map((category) => (
+                                <option key={category.id} value={category.id}>
+                                  {category.icon} {category.label}
+                                </option>
+                              ))}
+                            </select>
                           </label>
 
                           <label className="grid gap-1 text-[0.8rem] font-extrabold text-[var(--ink)]">
@@ -915,7 +1081,7 @@ export function AccessibilityPanel({
                             onClick={() => void handleSubmitNewProduct()}
                             className="min-h-[42px] rounded-xl bg-[var(--success)] px-4 py-2 text-[0.88rem] font-black text-white shadow-[0_6px_14px_rgba(21,128,61,0.2)] transition hover:bg-[#166534] disabled:cursor-not-allowed disabled:opacity-50"
                           >
-                            {createBusy ? 'Αποθήκευση...' : '＋ Προσθήκη στο κοινό κατάστημα'}
+                            {createBusy ? 'Αποθήκευση...' : '＋ Προσθήκη προϊόντος'}
                           </button>
 
                           {createFeedback && (
@@ -944,94 +1110,117 @@ export function AccessibilityPanel({
                 </p>
               )}
 
-              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-                {products.map((product) => {
-                  const isEnabled = enabledProductIds.has(product.id);
-                  const canDelete =
-                    Boolean(onDeleteSharedProduct) && canEditSharedProduct(product, authUser);
-
+              <div className="space-y-4">
+                {PRODUCT_CATEGORIES.map((category) => {
+                  const catProducts = products.filter(
+                    (p) => (p.category || 'other') === category.id
+                  );
+                  if (catProducts.length === 0) return null;
                   return (
-                    <div
-                      key={product.id}
-                      className={`grid items-center gap-2 rounded-xl border border-[var(--line)] bg-white px-3 py-2 ${
-                        canDelete
-                          ? 'grid-cols-[minmax(0,1fr)_74px_38px]'
-                          : 'grid-cols-[minmax(0,1fr)_74px]'
-                      }`}
-                    >
-                      <label className="grid min-w-0 cursor-pointer grid-cols-[22px_40px_minmax(0,1fr)] items-center gap-2.5">
-                        <input
-                          type="checkbox"
-                          checked={isEnabled}
-                          onChange={() => onToggleProductEnabled(product.id)}
-                          className="h-5 w-5 accent-[var(--brand)]"
-                        />
-                        <ProductIllustration
-                          id={product.id}
-                          name={product.name}
-                          image={product.image}
-                          size="thumb"
-                          tint={product.tint}
-                          borderTint={product.borderTint}
-                        />
-                        <div className="min-w-0">
-                          <span className="block break-words text-[0.94rem] font-bold leading-snug text-[var(--ink)]">
-                            {product.name}
-                          </span>
-                          {product.isShared && (
-                            <span className="mt-0.5 inline-block rounded-md bg-[#eef2ff] px-1.5 py-0.5 text-[0.7rem] font-extrabold text-[var(--brand-dark)]">
-                              Κοινό{product.createdByLabel ? ` · ${product.createdByLabel}` : ''}
-                            </span>
-                          )}
-                        </div>
-                      </label>
-                      <DecimalEuroInput
-                        value={product.price}
-                        min={0.1}
-                        ariaLabel={`Τιμή για ${product.name} σε ευρώ (δέχεται και δεκαδικά π.χ. 1,50)`}
-                        onCommit={(nextPrice) => onProductPriceChange(product.id, nextPrice)}
-                        className="min-h-[40px] w-full rounded-lg border border-[#c8d0e0] bg-white px-2 py-1 text-center text-[0.95rem] font-extrabold tabular-nums text-[var(--ink)]"
-                      />
-                      {canDelete && onDeleteSharedProduct && (
-                        <button
-                          type="button"
-                          disabled={deletingId === product.id}
-                          aria-label={`Διαγραφή ${product.name}`}
-                          title="Διαγραφή κοινού προϊόντος"
-                          onClick={async () => {
-                            setDeletingId(product.id);
-                            try {
-                              await onDeleteSharedProduct(product.id);
-                            } finally {
-                              setDeletingId(null);
-                            }
-                          }}
-                          className="grid min-h-[38px] min-w-[38px] place-items-center rounded-lg border border-[#f3d1cd] bg-[#fff5f5] text-[0.95rem] text-[#b42318] transition hover:bg-[#fee4e2] disabled:opacity-45"
-                        >
-                          🗑️
-                        </button>
-                      )}
+                    <div key={category.id}>
+                      <div className="mb-2 flex items-center justify-between gap-2 border-b border-[var(--line)] pb-1">
+                        <span className="flex items-center gap-1.5 text-[0.86rem] font-black text-[var(--brand-dark)]">
+                          <span aria-hidden="true">{category.icon}</span>
+                          <span>{category.label}</span>
+                        </span>
+                        <span className="text-[0.76rem] font-extrabold tabular-nums text-[var(--muted)]">
+                          {catProducts.length}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                        {catProducts.map((product) => {
+                          const isEnabled = enabledProductIds.has(product.id);
+                          const canDelete =
+                            Boolean(onDeleteSharedProduct) &&
+                            canEditSharedProduct(product, authUser);
+
+                          return (
+                            <div
+                              key={product.id}
+                              className={`grid items-center gap-2 rounded-xl border border-[var(--line)] bg-white px-3 py-2 ${
+                                canDelete
+                                  ? 'grid-cols-[minmax(0,1fr)_74px_38px]'
+                                  : 'grid-cols-[minmax(0,1fr)_74px]'
+                              }`}
+                            >
+                              <label className="grid min-w-0 cursor-pointer grid-cols-[22px_40px_minmax(0,1fr)] items-center gap-2.5">
+                                <input
+                                  type="checkbox"
+                                  checked={isEnabled}
+                                  onChange={() => onToggleProductEnabled(product.id)}
+                                  className="h-5 w-5 accent-[var(--brand)]"
+                                />
+                                <ProductIllustration
+                                  id={product.id}
+                                  name={product.name}
+                                  image={product.image}
+                                  size="thumb"
+                                  tint={product.tint}
+                                  borderTint={product.borderTint}
+                                />
+                                <span className="break-words text-[0.94rem] font-bold leading-snug text-[var(--ink)]">
+                                  {product.name}
+                                </span>
+                              </label>
+                              <DecimalEuroInput
+                                value={product.price}
+                                min={0.1}
+                                ariaLabel={`Τιμή για ${product.name} σε ευρώ (δέχεται και δεκαδικά π.χ. 1,50)`}
+                                onCommit={(nextPrice) => onProductPriceChange(product.id, nextPrice)}
+                                className="min-h-[40px] w-full rounded-lg border border-[#c8d0e0] bg-white px-2 py-1 text-center text-[0.95rem] font-extrabold tabular-nums text-[var(--ink)]"
+                              />
+                              {canDelete && onDeleteSharedProduct && (
+                                <button
+                                  type="button"
+                                  disabled={deletingId === product.id}
+                                  aria-label={`Διαγραφή ${product.name}`}
+                                  title="Διαγραφή προϊόντος"
+                                  onClick={async () => {
+                                    setDeletingId(product.id);
+                                    try {
+                                      await onDeleteSharedProduct(product.id);
+                                    } finally {
+                                      setDeletingId(null);
+                                    }
+                                  }}
+                                  className="grid min-h-[38px] min-w-[38px] place-items-center rounded-lg border border-[#f3d1cd] bg-[#fff5f5] text-[0.95rem] text-[#b42318] transition hover:bg-[#fee4e2] disabled:opacity-45"
+                                >
+                                  🗑️
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   );
                 })}
               </div>
             </div>
+              </>
+            )}
           </div>
 
           {/* Modal Footer */}
           <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--line)] bg-[#f8faff] px-5 py-3.5 sm:px-6">
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={onResetSettings}
-                className="min-h-[42px] rounded-xl border border-[#e7d6d2] bg-[#faf5f3] px-3.5 py-1.5 text-[0.86rem] font-black text-[#72544f] transition hover:bg-[#f2e8e4]"
-              >
-                ↺ Επαναφορά ρυθμίσεων
-              </button>
-              <span className="text-[0.8rem] font-semibold text-[var(--muted)]">
-                Οι ρυθμίσεις αποθηκεύονται αυτόματα.
+            {teacherModalTab === 'settings' ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={onResetSettings}
+                  className="min-h-[42px] rounded-xl border border-[#e7d6d2] bg-[#faf5f3] px-3.5 py-1.5 text-[0.86rem] font-black text-[#72544f] transition hover:bg-[#f2e8e4]"
+                >
+                  ↺ Επαναφορά ρυθμίσεων
+                </button>
+                <span className="text-[0.8rem] font-semibold text-[var(--muted)]">
+                  Οι ρυθμίσεις αποθηκεύονται αυτόματα.
+                </span>
+              </div>
+            ) : (
+              <span className="text-[0.82rem] font-semibold text-[var(--muted)]">
+                Οδηγός χρήσης για εκπαιδευτικούς — Το σουπερμάρκετ
               </span>
-            </div>
+            )}
             <button
               type="button"
               onClick={() => setCaregiverOpen(false)}

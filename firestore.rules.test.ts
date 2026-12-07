@@ -1,15 +1,13 @@
 /**
  * Payload-First Security TDD verifier mirroring the exact constraints enforced in firestore.rules
- * and firebase-blueprint.json against the Dirty Dozen adversarial payloads.
+ * and firebase-blueprint.json for strict per-user product privacy.
  */
 
 export interface DirtyDozenContext {
   uid: string | null;
-  email: string | null;
   emailVerified: boolean;
-  isAdmin: boolean;
   pathId: string;
-  op: 'create' | 'update' | 'delete' | 'list' | 'admin_write';
+  op: 'get' | 'list' | 'create' | 'update' | 'delete';
   existing?: Record<string, unknown>;
   incoming?: Record<string, unknown>;
 }
@@ -18,6 +16,16 @@ const VALID_ID_RE = /^[a-zA-Z0-9_-]+$/;
 const VALID_HEX_RE = /^#[0-9a-fA-F]{3,8}$/;
 const VALID_HTTPS_RE = /^https:\/\/.+$/;
 
+const VALID_CATEGORIES = [
+  'produce',
+  'dairy',
+  'bakery_breakfast',
+  'pantry',
+  'beverages',
+  'hygiene',
+  'other',
+] as const;
+
 const REQUIRED_PRODUCT_KEYS = [
   'id',
   'name',
@@ -25,17 +33,17 @@ const REQUIRED_PRODUCT_KEYS = [
   'image',
   'tint',
   'borderTint',
-  'isPublic',
   'createdByUid',
-  'createdByLabel',
   'createdAt',
   'updatedAt',
 ] as const;
 
+const ALLOWED_PRODUCT_KEYS = [...REQUIRED_PRODUCT_KEYS, 'category'] as const;
+
 export function isValidProductPayload(data: Record<string, unknown>, expectedUid: string): boolean {
   const keys = Object.keys(data);
   if (!REQUIRED_PRODUCT_KEYS.every((k) => keys.includes(k))) return false;
-  if (!keys.every((k) => (REQUIRED_PRODUCT_KEYS as readonly string[]).includes(k))) return false;
+  if (!keys.every((k) => (ALLOWED_PRODUCT_KEYS as readonly string[]).includes(k))) return false;
 
   const {
     id,
@@ -44,9 +52,8 @@ export function isValidProductPayload(data: Record<string, unknown>, expectedUid
     image,
     tint,
     borderTint,
-    isPublic,
+    category,
     createdByUid,
-    createdByLabel,
     createdAt,
     updatedAt,
   } = data;
@@ -77,27 +84,29 @@ export function isValidProductPayload(data: Record<string, unknown>, expectedUid
   if (typeof borderTint !== 'string' || borderTint.length > 24 || !VALID_HEX_RE.test(borderTint)) {
     return false;
   }
-  if (isPublic !== true) return false;
-  if (typeof createdByUid !== 'string' || createdByUid !== expectedUid) return false;
-  if (typeof createdByLabel !== 'string' || createdByLabel.length < 1 || createdByLabel.length > 60) {
+  if (
+    category !== undefined &&
+    (typeof category !== 'string' || !(VALID_CATEGORIES as readonly string[]).includes(category))
+  ) {
     return false;
   }
+  if (typeof createdByUid !== 'string' || createdByUid !== expectedUid) return false;
   if (createdAt !== 'SERVER_TIME' || updatedAt !== 'SERVER_TIME') return false;
 
   return true;
 }
 
 export function evaluateRuleSimulation(ctx: DirtyDozenContext): 'ALLOW' | 'PERMISSION_DENIED' {
-  if (ctx.op === 'admin_write') return 'PERMISSION_DENIED';
-  if (ctx.op === 'list') {
-    return ctx.existing?.isPublic === true ? 'ALLOW' : 'PERMISSION_DENIED';
-  }
   if (!ctx.uid || !ctx.emailVerified) return 'PERMISSION_DENIED';
+
+  if (ctx.op === 'list') {
+    return ctx.existing?.createdByUid === ctx.uid ? 'ALLOW' : 'PERMISSION_DENIED';
+  }
+
   if (!VALID_ID_RE.test(ctx.pathId) || ctx.pathId.length > 64) return 'PERMISSION_DENIED';
 
-  if (ctx.op === 'delete') {
-    if (ctx.existing?.createdByUid === ctx.uid || ctx.isAdmin) return 'ALLOW';
-    return 'PERMISSION_DENIED';
+  if (ctx.op === 'get' || ctx.op === 'delete') {
+    return ctx.existing?.createdByUid === ctx.uid ? 'ALLOW' : 'PERMISSION_DENIED';
   }
 
   const incoming = ctx.incoming ?? {};
@@ -108,8 +117,7 @@ export function evaluateRuleSimulation(ctx: DirtyDozenContext): 'ALLOW' | 'PERMI
 
   // update
   const existing = ctx.existing ?? {};
-  const isOwnerOrAdmin = existing.createdByUid === ctx.uid || ctx.isAdmin;
-  if (!isOwnerOrAdmin) return 'PERMISSION_DENIED';
+  if (existing.createdByUid !== ctx.uid) return 'PERMISSION_DENIED';
   if (
     incoming.id !== existing.id ||
     incoming.createdByUid !== existing.createdByUid ||
@@ -132,60 +140,58 @@ const BASE_VALID: Record<string, unknown> = {
   image: 'https://upload.wikimedia.org/wikipedia/commons/8/8a/Banana-Single.jpg',
   tint: '#fef3c7',
   borderTint: '#fde68a',
-  isPublic: true,
-  createdByUid: 'teacher_1',
-  createdByLabel: 'Εκπαιδευτικός',
+  createdByUid: 'user_1',
   createdAt: 'SERVER_TIME',
   updatedAt: 'SERVER_TIME',
 };
 
 export const DIRTY_DOZEN_TESTS: Array<{ name: string; ctx: DirtyDozenContext }> = [
   {
-    name: '1. Unauthenticated Create',
-    ctx: { uid: null, email: null, emailVerified: false, isAdmin: false, pathId: 'prod_bananas_1', op: 'create', incoming: BASE_VALID },
+    name: '1. Unauthenticated List',
+    ctx: { uid: null, emailVerified: false, pathId: 'prod_bananas_1', op: 'list', existing: BASE_VALID },
   },
   {
-    name: '2. Unverified Email Create',
-    ctx: { uid: 'teacher_1', email: 't@example.com', emailVerified: false, isAdmin: false, pathId: 'prod_bananas_1', op: 'create', incoming: BASE_VALID },
+    name: '2. Unauthenticated Create',
+    ctx: { uid: null, emailVerified: false, pathId: 'prod_bananas_1', op: 'create', incoming: BASE_VALID },
   },
   {
-    name: '3. UID Spoofing on Create',
-    ctx: { uid: 'teacher_2', email: 't2@example.com', emailVerified: true, isAdmin: false, pathId: 'prod_bananas_1', op: 'create', incoming: BASE_VALID },
+    name: '3. Unverified Email Create',
+    ctx: { uid: 'user_1', emailVerified: false, pathId: 'prod_bananas_1', op: 'create', incoming: BASE_VALID },
   },
   {
-    name: '4. Shadow Field Injection',
-    ctx: { uid: 'teacher_1', email: 't@example.com', emailVerified: true, isAdmin: false, pathId: 'prod_bananas_1', op: 'create', incoming: { ...BASE_VALID, ghostAdmin: true } },
+    name: '4. UID Spoofing on Create',
+    ctx: { uid: 'user_2', emailVerified: true, pathId: 'prod_bananas_1', op: 'create', incoming: BASE_VALID },
   },
   {
-    name: '5. Path ID Poisoning',
-    ctx: { uid: 'teacher_1', email: 't@example.com', emailVerified: true, isAdmin: false, pathId: 'bad$id!', op: 'create', incoming: { ...BASE_VALID, id: 'bad$id!' } },
+    name: '5. Cross-User Read / Scrape',
+    ctx: { uid: 'user_2', emailVerified: true, pathId: 'prod_bananas_1', op: 'list', existing: BASE_VALID },
   },
   {
-    name: '6. Base64 / Non-HTTPS Image Injection',
-    ctx: { uid: 'teacher_1', email: 't@example.com', emailVerified: true, isAdmin: false, pathId: 'prod_bananas_1', op: 'create', incoming: { ...BASE_VALID, image: 'data:image/png;base64,AAAA' } },
+    name: '6. Cross-User Delete',
+    ctx: { uid: 'user_2', emailVerified: true, pathId: 'prod_bananas_1', op: 'delete', existing: BASE_VALID },
   },
   {
-    name: '7. Invalid Price Manipulation',
-    ctx: { uid: 'teacher_1', email: 't@example.com', emailVerified: true, isAdmin: false, pathId: 'prod_bananas_1', op: 'create', incoming: { ...BASE_VALID, priceCents: 15 } },
+    name: '7. Shadow Field Injection',
+    ctx: { uid: 'user_1', emailVerified: true, pathId: 'prod_bananas_1', op: 'create', incoming: { ...BASE_VALID, ghostField: true } },
   },
   {
-    name: '8. Client-Spoofed Timestamp',
-    ctx: { uid: 'teacher_1', email: 't@example.com', emailVerified: true, isAdmin: false, pathId: 'prod_bananas_1', op: 'create', incoming: { ...BASE_VALID, createdAt: '2020-01-01' } },
+    name: '8. Path ID Poisoning',
+    ctx: { uid: 'user_1', emailVerified: true, pathId: 'bad$id!', op: 'create', incoming: { ...BASE_VALID, id: 'bad$id!' } },
   },
   {
-    name: '9. Immortal Field Mutation on Update',
-    ctx: { uid: 'teacher_1', email: 't@example.com', emailVerified: true, isAdmin: false, pathId: 'prod_bananas_1', op: 'update', existing: BASE_VALID, incoming: { ...BASE_VALID, createdByUid: 'teacher_2' } },
+    name: '9. Base64 Image Injection',
+    ctx: { uid: 'user_1', emailVerified: true, pathId: 'prod_bananas_1', op: 'create', incoming: { ...BASE_VALID, image: 'data:image/png;base64,AAAA' } },
   },
   {
-    name: '10. Cross-Teacher Delete',
-    ctx: { uid: 'teacher_2', email: 't2@example.com', emailVerified: true, isAdmin: false, pathId: 'prod_bananas_1', op: 'delete', existing: BASE_VALID },
+    name: '10. Invalid Price Manipulation',
+    ctx: { uid: 'user_1', emailVerified: true, pathId: 'prod_bananas_1', op: 'create', incoming: { ...BASE_VALID, priceCents: 15 } },
   },
   {
-    name: '11. Privilege Escalation on /admins',
-    ctx: { uid: 'teacher_2', email: 't2@example.com', emailVerified: true, isAdmin: false, pathId: 'teacher_2', op: 'admin_write', incoming: { uid: 'teacher_2' } },
+    name: '11. Client-Spoofed Timestamp',
+    ctx: { uid: 'user_1', emailVerified: true, pathId: 'prod_bananas_1', op: 'create', incoming: { ...BASE_VALID, createdAt: '2020-01-01' } },
   },
   {
-    name: '12. Non-Public Scrape Attempt',
-    ctx: { uid: null, email: null, emailVerified: false, isAdmin: false, pathId: 'prod_bananas_1', op: 'list', existing: { ...BASE_VALID, isPublic: false } },
+    name: '12. Immortal Field Mutation on Update',
+    ctx: { uid: 'user_1', emailVerified: true, pathId: 'prod_bananas_1', op: 'update', existing: BASE_VALID, incoming: { ...BASE_VALID, createdByUid: 'user_2' } },
   },
 ];
