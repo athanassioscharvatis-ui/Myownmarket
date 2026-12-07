@@ -263,7 +263,7 @@ export const CalculationStage = forwardRef<HTMLHeadingElement, CalculationStageP
             </h2>
             {needsCalculation && (
               <p className="m-0 font-semibold text-[var(--muted)]">
-                Πρόσθεσε τις τιμές των προϊόντων για να βρεις το συνολικό κόστος.
+                Κάνε τη σωστή πράξη για να βρεις πόσο κοστίζουν όλα.
               </p>
             )}
           </div>

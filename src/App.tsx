@@ -58,7 +58,7 @@ const STAGE_INSTRUCTIONS: Record<Stage, { title: string; subtitle: string }> = {
   },
   calculation: {
     title: '2. Υπολόγισε πόσο κοστίζουν όλα',
-    subtitle: 'Πρόσθεσε τις τιμές των προϊόντων για να βρεις το συνολικό κόστος.',
+    subtitle: 'Κάνε τη σωστή πράξη για να βρεις πόσο κοστίζουν όλα.',
   },
   payment: {
     title: '3. Πλήρωσε στο ταμείο',
@@ -67,7 +67,7 @@ const STAGE_INSTRUCTIONS: Record<Stage, { title: string; subtitle: string }> = {
   },
   change: {
     title: '4. Υπολόγισε τα ρέστα',
-    subtitle: 'Αφαίρεσε το κόστος από τα χρήματα που πλήρωσες για να βρεις τα ρέστα.',
+    subtitle: 'Κάνε τη σωστή πράξη για να βρεις τα ρέστα.',
   },
   cashier: {
     title: '5. Έλεγξε τα ρέστα του ταμία',
@@ -619,7 +619,7 @@ export default function App() {
         }
       }
 
-      return `${title}. ${subtitle}`;
+      return subtitle ? `${title}. ${subtitle}` : `${title}.`;
     },
     [activeBudget, basket, shoppingList, shoppingListEnabled, visibleProducts]
   );

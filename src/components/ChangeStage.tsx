@@ -299,7 +299,7 @@ export const ChangeStage = forwardRef<HTMLHeadingElement, ChangeStageProps>(
               4. Υπολόγισε τα ρέστα
             </h2>
             <p className="m-0 font-semibold text-[#178105]">
-              Αφαίρεσε το κόστος από τα χρήματα που πλήρωσες για να βρεις τα ρέστα.
+              Κάνε τη σωστή πράξη για να βρεις τα ρέστα.
             </p>
           </div>
           <button
@@ -355,7 +355,7 @@ export const ChangeStage = forwardRef<HTMLHeadingElement, ChangeStageProps>(
               </strong>
             </div>
             <div className="rounded-[13px] bg-[#f3f5ff] px-4 py-3.5">
-              <span className="block text-[0.95rem] text-[var(--muted)]">Κόστος αγοράς</span>
+              <span className="block text-[0.95rem] text-[var(--muted)]">Κόστος προϊόντων</span>
               <strong className="block text-[1.5rem] font-black tabular-nums text-[var(--brand-dark)]">
                 {formatEuro(total)}
               </strong>

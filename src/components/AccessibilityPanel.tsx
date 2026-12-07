@@ -202,6 +202,8 @@ export function AccessibilityPanel({
     null
   );
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [openListCategory, setOpenListCategory] = useState<ProductCategoryId | null>(null);
+  const [openStoreCategory, setOpenStoreCategory] = useState<ProductCategoryId | null>(null);
   const searchSeqRef = useRef(0);
 
   const runPhotoSearch = async (titleToSearch: string) => {
@@ -306,6 +308,7 @@ export function AccessibilityPanel({
         message: `Το προϊόν «${created.name}» προστέθηκε!`,
         good: true,
       });
+      setOpenStoreCategory(created.category ?? newCategory);
     } catch (error) {
       setCreateFeedback({
         message:
@@ -323,6 +326,8 @@ export function AccessibilityPanel({
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (caregiverOpen && !dialog.open) {
+      setOpenListCategory(null);
+      setOpenStoreCategory(null);
       if (typeof dialog.showModal === 'function') {
         dialog.showModal();
       }
@@ -820,75 +825,127 @@ export function AccessibilityPanel({
                     </p>
                   )}
 
-                  <div className="mt-3 space-y-3.5">
+                  <div className="mt-3 space-y-2">
                     {PRODUCT_CATEGORIES.map((category) => {
                       const catProducts = visibleProducts.filter(
                         (p) => (p.category || 'other') === category.id
                       );
                       if (catProducts.length === 0) return null;
+                      const isOpen = openListCategory === category.id;
+                      const selectedUnits = catProducts.reduce(
+                        (sum, p) => sum + (shoppingList[p.id] || 0),
+                        0
+                      );
+                      const panelId = `list-category-panel-${category.id}`;
+
                       return (
-                        <div key={category.id}>
-                          <div className="mb-1.5 flex items-center gap-1.5 text-[0.82rem] font-black text-[var(--brand-dark)]">
-                            <span aria-hidden="true">{category.icon}</span>
-                            <span>{category.label}</span>
-                          </div>
-                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
-                            {catProducts.map((product) => {
-                              const qty = shoppingList[product.id] || 0;
-                              return (
-                                <div
-                                  key={product.id}
-                                  className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 ${
-                                    qty > 0
-                                      ? 'border-[var(--brand)] bg-white'
-                                      : 'border-[var(--line)] bg-white/75'
-                                  }`}
-                                >
-                                  <div className="flex min-w-0 items-center gap-2">
-                                    <ProductIllustration
-                                      id={product.id}
-                                      name={product.name}
-                                      image={product.image}
-                                      size="thumb"
-                                      tint={product.tint}
-                                      borderTint={product.borderTint}
-                                    />
-                                    <div className="min-w-0">
-                                      <div className="truncate text-[0.88rem] font-bold text-[var(--ink)]">
-                                        {product.name}
-                                      </div>
-                                      <div className="text-[0.78rem] font-extrabold tabular-nums text-[var(--brand-dark)]">
-                                        {formatEuro(product.price)}
+                        <div
+                          key={category.id}
+                          className={`overflow-hidden rounded-xl border transition ${
+                            isOpen
+                              ? 'border-[var(--brand)] bg-white shadow-[0_4px_12px_rgba(38,49,88,0.06)]'
+                              : 'border-[var(--line)] bg-white'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            aria-expanded={isOpen}
+                            aria-controls={panelId}
+                            onClick={() =>
+                              setOpenListCategory((prev) =>
+                                prev === category.id ? null : category.id
+                              )
+                            }
+                            className={`flex min-h-[46px] w-full items-center justify-between gap-2.5 px-3.5 py-2 text-left transition ${
+                              isOpen
+                                ? 'bg-[var(--brand-soft)] text-[var(--brand-dark)]'
+                                : 'bg-white text-[var(--ink)] hover:bg-[#f4f6fc]'
+                            }`}
+                          >
+                            <span className="flex min-w-0 items-center gap-2 text-[0.88rem] font-black">
+                              <span
+                                aria-hidden="true"
+                                className="w-3.5 shrink-0 text-[0.8rem] text-[var(--brand-dark)]"
+                              >
+                                {isOpen ? '▾' : '▸'}
+                              </span>
+                              <span aria-hidden="true">{category.icon}</span>
+                              <span className="truncate">{category.label}</span>
+                            </span>
+                            <span className="flex shrink-0 items-center gap-1.5 text-[0.76rem] font-extrabold tabular-nums">
+                              {selectedUnits > 0 && (
+                                <span className="rounded-md bg-[var(--brand)] px-2 py-0.5 text-white">
+                                  {selectedUnits} στη λίστα
+                                </span>
+                              )}
+                              <span className="rounded-md bg-[#f1f4fb] px-2 py-0.5 text-[var(--muted)]">
+                                {catProducts.length}
+                              </span>
+                            </span>
+                          </button>
+
+                          {isOpen && (
+                            <div
+                              id={panelId}
+                              className="grid grid-cols-1 gap-2 border-t border-[var(--line)] bg-[#f9faff] p-2.5 sm:grid-cols-2 md:grid-cols-3"
+                            >
+                              {catProducts.map((product) => {
+                                const qty = shoppingList[product.id] || 0;
+                                return (
+                                  <div
+                                    key={product.id}
+                                    className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 ${
+                                      qty > 0
+                                        ? 'border-[var(--brand)] bg-white'
+                                        : 'border-[var(--line)] bg-white/80'
+                                    }`}
+                                  >
+                                    <div className="flex min-w-0 items-center gap-2">
+                                      <ProductIllustration
+                                        id={product.id}
+                                        name={product.name}
+                                        image={product.image}
+                                        size="thumb"
+                                        tint={product.tint}
+                                        borderTint={product.borderTint}
+                                      />
+                                      <div className="min-w-0">
+                                        <div className="truncate text-[0.88rem] font-bold text-[var(--ink)]">
+                                          {product.name}
+                                        </div>
+                                        <div className="text-[0.78rem] font-extrabold tabular-nums text-[var(--brand-dark)]">
+                                          {formatEuro(product.price)}
+                                        </div>
                                       </div>
                                     </div>
-                                  </div>
 
-                                  <div className="flex shrink-0 items-center gap-1">
-                                    <button
-                                      type="button"
-                                      disabled={qty === 0}
-                                      aria-label={`Μείωση ${product.name} στη λίστα`}
-                                      onClick={() => handleAdjustShoppingItem(product.id, -1)}
-                                      className="min-h-[34px] min-w-[34px] rounded-lg border border-[#cbd5e1] bg-[#f2f4ff] font-black text-[var(--brand-dark)] transition hover:bg-[#e1e6ff] disabled:cursor-not-allowed disabled:opacity-45"
-                                    >
-                                      −
-                                    </button>
-                                    <span className="min-w-[18px] text-center text-[0.9rem] font-black tabular-nums">
-                                      {qty}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      aria-label={`Αύξηση ${product.name} στη λίστα`}
-                                      onClick={() => handleAdjustShoppingItem(product.id, 1)}
-                                      className="min-h-[34px] min-w-[34px] rounded-lg border border-[#cbd5e1] bg-[#f2f4ff] font-black text-[var(--brand-dark)] transition hover:bg-[#e1e6ff]"
-                                    >
-                                      ＋
-                                    </button>
+                                    <div className="flex shrink-0 items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={qty === 0}
+                                        aria-label={`Μείωση ${product.name} στη λίστα`}
+                                        onClick={() => handleAdjustShoppingItem(product.id, -1)}
+                                        className="min-h-[34px] min-w-[34px] rounded-lg border border-[#cbd5e1] bg-[#f2f4ff] font-black text-[var(--brand-dark)] transition hover:bg-[#e1e6ff] disabled:cursor-not-allowed disabled:opacity-45"
+                                      >
+                                        −
+                                      </button>
+                                      <span className="min-w-[18px] text-center text-[0.9rem] font-black tabular-nums">
+                                        {qty}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        aria-label={`Αύξηση ${product.name} στη λίστα`}
+                                        onClick={() => handleAdjustShoppingItem(product.id, 1)}
+                                        className="min-h-[34px] min-w-[34px] rounded-lg border border-[#cbd5e1] bg-[#f2f4ff] font-black text-[var(--brand-dark)] transition hover:bg-[#e1e6ff]"
+                                      >
+                                        ＋
+                                      </button>
+                                    </div>
                                   </div>
-                                </div>
-                              );
-                            })}
-                          </div>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -1110,88 +1167,133 @@ export function AccessibilityPanel({
                 </p>
               )}
 
-              <div className="space-y-4">
+              <div className="space-y-2">
                 {PRODUCT_CATEGORIES.map((category) => {
                   const catProducts = products.filter(
                     (p) => (p.category || 'other') === category.id
                   );
                   if (catProducts.length === 0) return null;
-                  return (
-                    <div key={category.id}>
-                      <div className="mb-2 flex items-center justify-between gap-2 border-b border-[var(--line)] pb-1">
-                        <span className="flex items-center gap-1.5 text-[0.86rem] font-black text-[var(--brand-dark)]">
-                          <span aria-hidden="true">{category.icon}</span>
-                          <span>{category.label}</span>
-                        </span>
-                        <span className="text-[0.76rem] font-extrabold tabular-nums text-[var(--muted)]">
-                          {catProducts.length}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-                        {catProducts.map((product) => {
-                          const isEnabled = enabledProductIds.has(product.id);
-                          const canDelete =
-                            Boolean(onDeleteSharedProduct) &&
-                            canEditSharedProduct(product, authUser);
+                  const isOpen = openStoreCategory === category.id;
+                  const enabledCount = catProducts.filter((p) =>
+                    enabledProductIds.has(p.id)
+                  ).length;
+                  const panelId = `store-category-panel-${category.id}`;
 
-                          return (
-                            <div
-                              key={product.id}
-                              className={`grid items-center gap-2 rounded-xl border border-[var(--line)] bg-white px-3 py-2 ${
-                                canDelete
-                                  ? 'grid-cols-[minmax(0,1fr)_74px_38px]'
-                                  : 'grid-cols-[minmax(0,1fr)_74px]'
-                              }`}
-                            >
-                              <label className="grid min-w-0 cursor-pointer grid-cols-[22px_40px_minmax(0,1fr)] items-center gap-2.5">
-                                <input
-                                  type="checkbox"
-                                  checked={isEnabled}
-                                  onChange={() => onToggleProductEnabled(product.id)}
-                                  className="h-5 w-5 accent-[var(--brand)]"
+                  return (
+                    <div
+                      key={category.id}
+                      className={`overflow-hidden rounded-xl border transition ${
+                        isOpen
+                          ? 'border-[var(--brand)] bg-white shadow-[0_4px_12px_rgba(38,49,88,0.06)]'
+                          : 'border-[var(--line)] bg-white'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        aria-controls={panelId}
+                        onClick={() =>
+                          setOpenStoreCategory((prev) =>
+                            prev === category.id ? null : category.id
+                          )
+                        }
+                        className={`flex min-h-[46px] w-full items-center justify-between gap-2.5 px-3.5 py-2 text-left transition ${
+                          isOpen
+                            ? 'bg-[var(--brand-soft)] text-[var(--brand-dark)]'
+                            : 'bg-white text-[var(--ink)] hover:bg-[#f4f6fc]'
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-2 text-[0.9rem] font-black">
+                          <span
+                            aria-hidden="true"
+                            className="w-3.5 shrink-0 text-[0.82rem] text-[var(--brand-dark)]"
+                          >
+                            {isOpen ? '▾' : '▸'}
+                          </span>
+                          <span aria-hidden="true">{category.icon}</span>
+                          <span className="truncate">{category.label}</span>
+                        </span>
+                        <span
+                          className={`shrink-0 rounded-md px-2 py-0.5 text-[0.78rem] font-extrabold tabular-nums ${
+                            enabledCount < catProducts.length
+                              ? 'bg-[var(--warn-bg)] text-[var(--warn-text)]'
+                              : 'bg-[#f1f4fb] text-[var(--muted)]'
+                          }`}
+                        >
+                          {enabledCount}/{catProducts.length} ενεργά
+                        </span>
+                      </button>
+
+                      {isOpen && (
+                        <div
+                          id={panelId}
+                          className="grid grid-cols-1 gap-2.5 border-t border-[var(--line)] bg-[#f9faff] p-3 md:grid-cols-2"
+                        >
+                          {catProducts.map((product) => {
+                            const isEnabled = enabledProductIds.has(product.id);
+                            const canDelete =
+                              Boolean(onDeleteSharedProduct) &&
+                              canEditSharedProduct(product, authUser);
+
+                            return (
+                              <div
+                                key={product.id}
+                                className={`grid items-center gap-2 rounded-xl border border-[var(--line)] bg-white px-3 py-2 ${
+                                  canDelete
+                                    ? 'grid-cols-[minmax(0,1fr)_74px_38px]'
+                                    : 'grid-cols-[minmax(0,1fr)_74px]'
+                                }`}
+                              >
+                                <label className="grid min-w-0 cursor-pointer grid-cols-[22px_40px_minmax(0,1fr)] items-center gap-2.5">
+                                  <input
+                                    type="checkbox"
+                                    checked={isEnabled}
+                                    onChange={() => onToggleProductEnabled(product.id)}
+                                    className="h-5 w-5 accent-[var(--brand)]"
+                                  />
+                                  <ProductIllustration
+                                    id={product.id}
+                                    name={product.name}
+                                    image={product.image}
+                                    size="thumb"
+                                    tint={product.tint}
+                                    borderTint={product.borderTint}
+                                  />
+                                  <span className="break-words text-[0.94rem] font-bold leading-snug text-[var(--ink)]">
+                                    {product.name}
+                                  </span>
+                                </label>
+                                <DecimalEuroInput
+                                  value={product.price}
+                                  min={0.1}
+                                  ariaLabel={`Τιμή για ${product.name} σε ευρώ (δέχεται και δεκαδικά π.χ. 1,50)`}
+                                  onCommit={(nextPrice) => onProductPriceChange(product.id, nextPrice)}
+                                  className="min-h-[40px] w-full rounded-lg border border-[#c8d0e0] bg-white px-2 py-1 text-center text-[0.95rem] font-extrabold tabular-nums text-[var(--ink)]"
                                 />
-                                <ProductIllustration
-                                  id={product.id}
-                                  name={product.name}
-                                  image={product.image}
-                                  size="thumb"
-                                  tint={product.tint}
-                                  borderTint={product.borderTint}
-                                />
-                                <span className="break-words text-[0.94rem] font-bold leading-snug text-[var(--ink)]">
-                                  {product.name}
-                                </span>
-                              </label>
-                              <DecimalEuroInput
-                                value={product.price}
-                                min={0.1}
-                                ariaLabel={`Τιμή για ${product.name} σε ευρώ (δέχεται και δεκαδικά π.χ. 1,50)`}
-                                onCommit={(nextPrice) => onProductPriceChange(product.id, nextPrice)}
-                                className="min-h-[40px] w-full rounded-lg border border-[#c8d0e0] bg-white px-2 py-1 text-center text-[0.95rem] font-extrabold tabular-nums text-[var(--ink)]"
-                              />
-                              {canDelete && onDeleteSharedProduct && (
-                                <button
-                                  type="button"
-                                  disabled={deletingId === product.id}
-                                  aria-label={`Διαγραφή ${product.name}`}
-                                  title="Διαγραφή προϊόντος"
-                                  onClick={async () => {
-                                    setDeletingId(product.id);
-                                    try {
-                                      await onDeleteSharedProduct(product.id);
-                                    } finally {
-                                      setDeletingId(null);
-                                    }
-                                  }}
-                                  className="grid min-h-[38px] min-w-[38px] place-items-center rounded-lg border border-[#f3d1cd] bg-[#fff5f5] text-[0.95rem] text-[#b42318] transition hover:bg-[#fee4e2] disabled:opacity-45"
-                                >
-                                  🗑️
-                                </button>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
+                                {canDelete && onDeleteSharedProduct && (
+                                  <button
+                                    type="button"
+                                    disabled={deletingId === product.id}
+                                    aria-label={`Διαγραφή ${product.name}`}
+                                    title="Διαγραφή προϊόντος"
+                                    onClick={async () => {
+                                      setDeletingId(product.id);
+                                      try {
+                                        await onDeleteSharedProduct(product.id);
+                                      } finally {
+                                        setDeletingId(null);
+                                      }
+                                    }}
+                                    className="grid min-h-[38px] min-w-[38px] place-items-center rounded-lg border border-[#f3d1cd] bg-[#fff5f5] text-[0.95rem] text-[#b42318] transition hover:bg-[#fee4e2] disabled:opacity-45"
+                                  >
+                                    🗑️
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1207,7 +1309,11 @@ export function AccessibilityPanel({
               <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
-                  onClick={onResetSettings}
+                  onClick={() => {
+                    setOpenListCategory(null);
+                    setOpenStoreCategory(null);
+                    onResetSettings();
+                  }}
                   className="min-h-[42px] rounded-xl border border-[#e7d6d2] bg-[#faf5f3] px-3.5 py-1.5 text-[0.86rem] font-black text-[#72544f] transition hover:bg-[#f2e8e4]"
                 >
                   ↺ Επαναφορά ρυθμίσεων
