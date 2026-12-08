@@ -16,7 +16,7 @@ export type BudgetMode = 'none' | 'wallet';
 
 export type WalletCounts = Partial<Record<Denomination, number>>;
 
-export type ProductCategoryId =
+export type BuiltinProductCategoryId =
   | 'produce'
   | 'dairy'
   | 'bakery_breakfast'
@@ -25,10 +25,15 @@ export type ProductCategoryId =
   | 'hygiene'
   | 'other';
 
+export type ProductCategoryId = string;
+
 export interface ProductCategoryMeta {
   id: ProductCategoryId;
   label: string;
   icon: string;
+  isCustom?: boolean;
+  createdByUid?: string;
+  createdAtMs?: number;
 }
 
 export type ProductId = string;

@@ -86,7 +86,10 @@ export function isValidProductPayload(data: Record<string, unknown>, expectedUid
   }
   if (
     category !== undefined &&
-    (typeof category !== 'string' || !(VALID_CATEGORIES as readonly string[]).includes(category))
+    (typeof category !== 'string' ||
+      category.length < 1 ||
+      category.length > 64 ||
+      !VALID_ID_RE.test(category))
   ) {
     return false;
   }

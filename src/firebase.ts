@@ -24,8 +24,9 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
-import { fromCents, isValidProductCategory, toCents } from './data/products';
-import type { Product, ProductCategoryId } from './types/supermarket';
+import { fromCents, toCents } from './data/products';
+import type { Product, ProductCategoryId, ProductCategoryMeta } from './types/supermarket';
+import { uploadProductImageToCloudinary } from './utils/productImageUpload';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -43,6 +44,15 @@ export const PRODUCT_CONSTRAINTS = {
   httpsUrlPattern: /^https:\/\/.+$/,
   hexMaxLength: 24,
   hexPattern: /^#[0-9a-fA-F]{3,8}$/,
+} as const;
+
+export const CATEGORY_CONSTRAINTS = {
+  idMaxLength: 64,
+  idPattern: /^[a-zA-Z0-9_-]+$/,
+  labelMinLength: 1,
+  labelMaxLength: 40,
+  iconMinLength: 1,
+  iconMaxLength: 16,
 } as const;
 
 export enum OperationType {
@@ -142,7 +152,22 @@ export function buildUserProductId(name: string): string {
   return candidate.slice(0, PRODUCT_CONSTRAINTS.idMaxLength);
 }
 
+export function buildUserCategoryId(label: string): string {
+  const asciiSlug = label
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 24);
+  const rand = Math.random().toString(36).slice(2, 8);
+  const ts = Date.now().toString(36);
+  const candidate = `cat_${asciiSlug ? `${asciiSlug}_` : ''}${ts}_${rand}`;
+  return candidate.slice(0, CATEGORY_CONSTRAINTS.idMaxLength);
+}
+
 const USER_PRODUCTS_COLLECTION = 'user_products';
+const USER_CATEGORIES_COLLECTION = 'user_categories';
 
 export function subscribeUserProducts(
   uid: string,
@@ -170,6 +195,12 @@ export function subscribeUserProducts(
         }
         const createdAtMs =
           data.createdAt instanceof Timestamp ? data.createdAt.toMillis() : Date.now();
+        const category =
+          typeof data.category === 'string' &&
+          data.category.length <= CATEGORY_CONSTRAINTS.idMaxLength &&
+          CATEGORY_CONSTRAINTS.idPattern.test(data.category)
+            ? data.category
+            : 'other';
         items.push({
           id: data.id,
           name: data.name,
@@ -177,7 +208,7 @@ export function subscribeUserProducts(
           image: typeof data.image === 'string' ? data.image : '',
           tint: typeof data.tint === 'string' ? data.tint : '#eef2ff',
           borderTint: typeof data.borderTint === 'string' ? data.borderTint : '#c7d2fe',
-          category: isValidProductCategory(data.category) ? data.category : 'other',
+          category,
           isShared: true,
           createdByUid: typeof data.createdByUid === 'string' ? data.createdByUid : undefined,
           createdAtMs,
@@ -196,10 +227,121 @@ export function subscribeUserProducts(
   );
 }
 
+export function subscribeUserCategories(
+  uid: string,
+  onData: (categories: ProductCategoryMeta[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, USER_CATEGORIES_COLLECTION),
+    where('createdByUid', '==', uid),
+    limit(40)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: ProductCategoryMeta[] = [];
+      for (const docSnap of snapshot.docs) {
+        const data = docSnap.data();
+        if (
+          typeof data.id !== 'string' ||
+          typeof data.label !== 'string' ||
+          typeof data.icon !== 'string'
+        ) {
+          continue;
+        }
+        const createdAtMs =
+          data.createdAt instanceof Timestamp ? data.createdAt.toMillis() : Date.now();
+        items.push({
+          id: data.id,
+          label: data.label,
+          icon: data.icon,
+          isCustom: true,
+          createdByUid: typeof data.createdByUid === 'string' ? data.createdByUid : undefined,
+          createdAtMs,
+        });
+      }
+      items.sort((a, b) => (a.createdAtMs ?? 0) - (b.createdAtMs ?? 0));
+      onData(items);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, USER_CATEGORIES_COLLECTION);
+      } catch (wrapped) {
+        onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export interface CreateUserCategoryInput {
+  label: string;
+  icon: string;
+}
+
+export async function createUserCategory(
+  input: CreateUserCategoryInput
+): Promise<ProductCategoryMeta> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    throw new Error('Χρειάζεται σύνδεση με Google για αποθήκευση κατηγορίας στο cloud.');
+  }
+
+  const trimmedLabel = input.label.trim().slice(0, CATEGORY_CONSTRAINTS.labelMaxLength);
+  if (trimmedLabel.length < CATEGORY_CONSTRAINTS.labelMinLength) {
+    throw new Error('Γράψτε ένα όνομα κατηγορίας.');
+  }
+
+  const trimmedIcon =
+    input.icon.trim().slice(0, CATEGORY_CONSTRAINTS.iconMaxLength) || '🧺';
+
+  const id = buildUserCategoryId(trimmedLabel);
+  const docPath = `${USER_CATEGORIES_COLLECTION}/${id}`;
+
+  try {
+    await setDoc(doc(db, USER_CATEGORIES_COLLECTION, id), {
+      id,
+      label: trimmedLabel,
+      icon: trimmedIcon,
+      createdByUid: user.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, docPath);
+  }
+
+  return {
+    id,
+    label: trimmedLabel,
+    icon: trimmedIcon,
+    isCustom: true,
+    createdByUid: user.uid,
+    createdAtMs: Date.now(),
+  };
+}
+
+export async function deleteUserCategory(categoryId: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    throw new Error('Χρειάζεται σύνδεση με Google για διαγραφή κατηγορίας.');
+  }
+  if (!CATEGORY_CONSTRAINTS.idPattern.test(categoryId)) return;
+
+  const docPath = `${USER_CATEGORIES_COLLECTION}/${categoryId}`;
+  try {
+    await deleteDoc(doc(db, USER_CATEGORIES_COLLECTION, categoryId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, docPath);
+  }
+}
+
 export interface CreateSharedProductInput {
   name: string;
   price: number;
   image: string;
+  imageBlob?: Blob | null;
   tint: string;
   borderTint: string;
   category?: ProductCategoryId;
@@ -221,7 +363,27 @@ export async function createSharedProduct(input: CreateSharedProductInput): Prom
     Math.max(PRODUCT_CONSTRAINTS.minPriceCents, Math.round(toCents(input.price) / 10) * 10)
   );
 
-  const safeImage = input.image.trim();
+  const tint = PRODUCT_CONSTRAINTS.hexPattern.test(input.tint) ? input.tint : '#eef2ff';
+  const borderTint = PRODUCT_CONSTRAINTS.hexPattern.test(input.borderTint)
+    ? input.borderTint
+    : '#c7d2fe';
+  const rawCategory = typeof input.category === 'string' ? input.category.trim() : '';
+  const category: ProductCategoryId =
+    rawCategory &&
+    rawCategory.length <= CATEGORY_CONSTRAINTS.idMaxLength &&
+    CATEGORY_CONSTRAINTS.idPattern.test(rawCategory)
+      ? rawCategory
+      : 'other';
+
+  const id = buildUserProductId(trimmedName);
+  const docPath = `${USER_PRODUCTS_COLLECTION}/${id}`;
+
+  let safeImage = input.image.trim();
+
+  if (input.imageBlob) {
+    safeImage = await uploadProductImageToCloudinary(input.imageBlob, id);
+  }
+
   if (safeImage !== '') {
     if (
       !PRODUCT_CONSTRAINTS.httpsUrlPattern.test(safeImage) ||
@@ -230,17 +392,6 @@ export async function createSharedProduct(input: CreateSharedProductInput): Prom
       throw new Error('Το URL της εικόνας πρέπει να ξεκινά με https:// και να είναι έως 2048 χαρακτήρες.');
     }
   }
-
-  const tint = PRODUCT_CONSTRAINTS.hexPattern.test(input.tint) ? input.tint : '#eef2ff';
-  const borderTint = PRODUCT_CONSTRAINTS.hexPattern.test(input.borderTint)
-    ? input.borderTint
-    : '#c7d2fe';
-  const category: ProductCategoryId = isValidProductCategory(input.category)
-    ? input.category
-    : 'other';
-
-  const id = buildUserProductId(trimmedName);
-  const docPath = `${USER_PRODUCTS_COLLECTION}/${id}`;
 
   try {
     await setDoc(doc(db, USER_PRODUCTS_COLLECTION, id), {
@@ -290,6 +441,33 @@ export async function updateSharedProductPrice(
   try {
     await updateDoc(doc(db, USER_PRODUCTS_COLLECTION, productId), {
       priceCents: snappedCents,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, docPath);
+  }
+}
+
+export async function updateSharedProductCategory(
+  productId: string,
+  nextCategory: ProductCategoryId
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+  if (!PRODUCT_CONSTRAINTS.idPattern.test(productId)) return;
+  if (
+    !nextCategory ||
+    nextCategory.length > CATEGORY_CONSTRAINTS.idMaxLength ||
+    !CATEGORY_CONSTRAINTS.idPattern.test(nextCategory)
+  ) {
+    return;
+  }
+
+  const docPath = `${USER_PRODUCTS_COLLECTION}/${productId}`;
+
+  try {
+    await updateDoc(doc(db, USER_PRODUCTS_COLLECTION, productId), {
+      category: nextCategory,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

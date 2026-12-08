@@ -163,11 +163,13 @@ export const ChangeStage = forwardRef<HTMLHeadingElement, ChangeStageProps>(
         return next;
       });
       setEquationSolved(false);
+      setChangeFeedback((prev) => (prev && !prev.good ? null : prev));
     };
 
     const handleClearSlots = () => {
       setPlacedSlots([null, null]);
       setEquationSolved(false);
+      setChangeFeedback((prev) => (prev && !prev.good ? null : prev));
     };
 
     const handleSlotDragOver = (e: DragEvent<HTMLButtonElement>, slotIdx: number) => {
@@ -575,6 +577,7 @@ export const ChangeStage = forwardRef<HTMLHeadingElement, ChangeStageProps>(
                         if (!/^[0-9.,]*$/.test(raw)) return;
                         setAnswerInput(raw);
                         setEquationSolved(false);
+                        setChangeFeedback((prev) => (prev && !prev.good ? null : prev));
                       }}
                       className="min-h-[68px] w-[110px] rounded-xl border-2 border-[var(--brand)] bg-white px-3 py-2 text-center text-[1.4rem] font-black tabular-nums text-[var(--brand-dark)]"
                     />
@@ -645,6 +648,7 @@ export const ChangeStage = forwardRef<HTMLHeadingElement, ChangeStageProps>(
                     onChange={(nextVal) => {
                       setAnswerInput(nextVal);
                       setEquationSolved(false);
+                      setChangeFeedback((prev) => (prev && !prev.good ? null : prev));
                     }}
                     eurosAriaLabel="Ρέστα — Ευρώ"
                     centsAriaLabel="Ρέστα — Λεπτά"

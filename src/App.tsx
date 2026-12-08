@@ -12,22 +12,30 @@ import { StepBar } from './components/StepBar';
 import { StudentWalletSidebar } from './components/StudentWalletSidebar';
 import { SuccessStage } from './components/SuccessStage';
 import {
+  BUILTIN_CATEGORY_ID_SET,
   DEFAULT_CASHIER_ALLOWED_CENTS,
   DEFAULT_CUSTOM_WALLET,
   formatEuro,
   fromCents,
   INITIAL_PRODUCTS,
+  mergeProductCategories,
   sumMoneyCounts,
   toCents,
 } from './data/products';
 import {
+  buildUserCategoryId,
   canEditSharedProduct,
+  CATEGORY_CONSTRAINTS,
   createSharedProduct,
+  createUserCategory,
   deleteSharedProduct,
+  deleteUserCategory,
   signInTeacherWithGoogle,
   signOutTeacher,
   subscribeAuth,
+  subscribeUserCategories,
   subscribeUserProducts,
+  updateSharedProductCategory,
   updateSharedProductPrice,
   type CreateSharedProductInput,
 } from './firebase';
@@ -38,6 +46,7 @@ import type {
   CashierFirstOfferMode,
   CentDenomination,
   Product,
+  ProductCategoryMeta,
   Stage,
   WalletCounts,
   WalletOverpayMode,
@@ -81,10 +90,17 @@ const STAGE_INSTRUCTIONS: Record<Stage, { title: string; subtitle: string }> = {
 
 const SETTINGS_STORAGE_KEY = 'supermarket_teacher_settings_v1';
 
+interface SavedCustomCategory {
+  id: string;
+  label: string;
+  icon: string;
+}
+
 interface SavedSettings {
   prices?: Record<string, number>;
   enabledIds?: string[];
   disabledIds?: string[];
+  customCategories?: SavedCustomCategory[];
   walletOverpayMode?: WalletOverpayMode;
   cashierFirstOfferMode?: CashierFirstOfferMode;
   cashierAllowedCents?: CashierAllowedCents;
@@ -94,6 +110,14 @@ interface SavedSettings {
   shoppingListEnabled?: boolean;
   shoppingList?: Record<string, number>;
   autoReadEnabled?: boolean;
+}
+
+function normalizeCategoryLabel(label: string): string {
+  return label
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
 }
 
 function loadSavedSettings(): SavedSettings {
@@ -115,6 +139,37 @@ export default function App() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [sharedProducts, setSharedProducts] = useState<Product[]>([]);
+  const [sharedCategories, setSharedCategories] = useState<ProductCategoryMeta[]>([]);
+  const [localCustomCategories, setLocalCustomCategories] = useState<ProductCategoryMeta[]>(() => {
+    if (!Array.isArray(initialSaved.customCategories)) return [];
+    const loaded: ProductCategoryMeta[] = [];
+    const seenIds = new Set<string>();
+    for (const raw of initialSaved.customCategories) {
+      if (!raw || typeof raw !== 'object') continue;
+      const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+      const label =
+        typeof raw.label === 'string'
+          ? raw.label.trim().slice(0, CATEGORY_CONSTRAINTS.labelMaxLength)
+          : '';
+      const icon =
+        typeof raw.icon === 'string' && raw.icon.trim()
+          ? raw.icon.trim().slice(0, CATEGORY_CONSTRAINTS.iconMaxLength)
+          : '🧺';
+      if (
+        !id ||
+        id.length > CATEGORY_CONSTRAINTS.idMaxLength ||
+        !CATEGORY_CONSTRAINTS.idPattern.test(id) ||
+        BUILTIN_CATEGORY_ID_SET.has(id) ||
+        seenIds.has(id) ||
+        label.length < CATEGORY_CONSTRAINTS.labelMinLength
+      ) {
+        continue;
+      }
+      seenIds.add(id);
+      loaded.push({ id, label, icon, isCustom: true });
+    }
+    return loaded;
+  });
 
   const [localPriceOverrides, setLocalPriceOverrides] = useState<Record<string, number>>(() => {
     const map: Record<string, number> = {};
@@ -156,9 +211,10 @@ export default function App() {
     if (!authReady) return;
     if (!authUser || !authUser.emailVerified) {
       setSharedProducts([]);
+      setSharedCategories([]);
       return;
     }
-    return subscribeUserProducts(
+    const unsubProducts = subscribeUserProducts(
       authUser.uid,
       (items) => {
         setSharedProducts(items);
@@ -167,7 +223,25 @@ export default function App() {
         setCaregiverNotice('Δεν ήταν δυνατή η φόρτωση των πρόσθετων προϊόντων από το cloud.');
       }
     );
+    const unsubCategories = subscribeUserCategories(
+      authUser.uid,
+      (items) => {
+        setSharedCategories(items);
+      },
+      () => {
+        setCaregiverNotice('Δεν ήταν δυνατή η φόρτωση των κατηγοριών από το cloud.');
+      }
+    );
+    return () => {
+      unsubProducts();
+      unsubCategories();
+    };
   }, [authReady, authUser]);
+
+  const categories = useMemo<ProductCategoryMeta[]>(
+    () => mergeProductCategories([...localCustomCategories, ...sharedCategories]),
+    [localCustomCategories, sharedCategories]
+  );
 
   const products = useMemo<Product[]>(() => {
     const merged = [...INITIAL_PRODUCTS, ...sharedProducts];
@@ -265,6 +339,11 @@ export default function App() {
       const payload: SavedSettings = {
         prices: localPriceOverrides,
         disabledIds: Array.from(disabledProductIds),
+        customCategories: localCustomCategories.map(({ id, label, icon }) => ({
+          id,
+          label,
+          icon,
+        })),
         walletOverpayMode,
         cashierFirstOfferMode,
         cashierAllowedCents,
@@ -282,6 +361,7 @@ export default function App() {
   }, [
     localPriceOverrides,
     disabledProductIds,
+    localCustomCategories,
     walletOverpayMode,
     cashierFirstOfferMode,
     cashierAllowedCents,
@@ -411,12 +491,13 @@ export default function App() {
     }
 
     const updatedProducts = products.map((p) => (p.id === id ? { ...p, price } : p));
-    if (stage === 'change' || stage === 'cashier') {
+    if (stage === 'change' || stage === 'cashier' || stage === 'success') {
       const nextTotalCents = updatedProducts.reduce(
         (sum, p) => sum + (basket[p.id] || 0) * toCents(p.price),
         0
       );
       if (nextTotalCents > toCents(paidAmount)) {
+        setPaidAmount(0);
         if (totalBasketItems <= 1) {
           setPaymentKey((k) => k + 1);
           navigateToStage('payment');
@@ -424,9 +505,11 @@ export default function App() {
           setCalculationKey((k) => k + 1);
           navigateToStage('calculation');
         }
-      } else if (stage === 'cashier' && nextTotalCents === toCents(paidAmount)) {
-        setChangeKey((k) => k + 1);
-        navigateToStage('change');
+      } else if ((stage === 'cashier' || stage === 'success') && nextTotalCents === toCents(paidAmount)) {
+        if (stage === 'cashier') {
+          setChangeKey((k) => k + 1);
+          navigateToStage('change');
+        }
       }
     }
   };
@@ -502,6 +585,80 @@ export default function App() {
     return created;
   };
 
+  const handleCreateCategory = async (input: {
+    label: string;
+    icon: string;
+  }): Promise<ProductCategoryMeta> => {
+    const trimmedLabel = input.label.trim().slice(0, CATEGORY_CONSTRAINTS.labelMaxLength);
+    if (trimmedLabel.length < CATEGORY_CONSTRAINTS.labelMinLength) {
+      throw new Error('Γράψτε ένα όνομα κατηγορίας.');
+    }
+    const normalizedInput = normalizeCategoryLabel(trimmedLabel);
+    if (categories.some((c) => normalizeCategoryLabel(c.label) === normalizedInput)) {
+      throw new Error('Υπάρχει ήδη κατηγορία με αυτό το όνομα.');
+    }
+
+    const trimmedIcon =
+      input.icon.trim().slice(0, CATEGORY_CONSTRAINTS.iconMaxLength) || '🧺';
+
+    if (authUser && authUser.emailVerified) {
+      const created = await createUserCategory({ label: trimmedLabel, icon: trimmedIcon });
+      setSharedCategories((prev) =>
+        prev.some((c) => c.id === created.id) ? prev : [...prev, created]
+      );
+      setCaregiverNotice('');
+      return created;
+    }
+
+    const created: ProductCategoryMeta = {
+      id: buildUserCategoryId(trimmedLabel),
+      label: trimmedLabel,
+      icon: trimmedIcon,
+      isCustom: true,
+      createdAtMs: Date.now(),
+    };
+    setLocalCustomCategories((prev) => [...prev, created]);
+    setCaregiverNotice('');
+    return created;
+  };
+
+  const handleDeleteCategory = async (categoryId: string): Promise<void> => {
+    if (BUILTIN_CATEGORY_ID_SET.has(categoryId)) return;
+
+    const isSharedCategory = sharedCategories.some((c) => c.id === categoryId);
+    if (isSharedCategory) {
+      if (!authUser || !authUser.emailVerified) {
+        setCaregiverNotice('Χρειάζεται σύνδεση με Google για διαγραφή κατηγορίας.');
+        return;
+      }
+      try {
+        await deleteUserCategory(categoryId);
+      } catch {
+        setCaregiverNotice('Δεν ήταν δυνατή η διαγραφή της κατηγορίας.');
+        return;
+      }
+      setSharedCategories((prev) => prev.filter((c) => c.id !== categoryId));
+    }
+
+    setLocalCustomCategories((prev) => prev.filter((c) => c.id !== categoryId));
+
+    const affectedProducts = sharedProducts.filter((p) => p.category === categoryId);
+    if (affectedProducts.length > 0) {
+      setSharedProducts((prev) =>
+        prev.map((p) => (p.category === categoryId ? { ...p, category: 'other' } : p))
+      );
+      for (const prod of affectedProducts) {
+        if (canEditSharedProduct(prod, authUser)) {
+          void updateSharedProductCategory(prod.id, 'other').catch(() => {
+            // Best-effort fallback to 'other'
+          });
+        }
+      }
+    }
+
+    setCaregiverNotice('');
+  };
+
   const handleDeleteSharedProduct = async (id: string) => {
     const targetProduct = products.find((p) => p.id === id);
     if (!targetProduct) return;
@@ -511,7 +668,12 @@ export default function App() {
       return;
     }
 
-    await deleteSharedProduct(id);
+    try {
+      await deleteSharedProduct(id);
+    } catch {
+      setCaregiverNotice('Δεν ήταν δυνατή η διαγραφή του προϊόντος.');
+      return;
+    }
     setSharedProducts((prev) => prev.filter((p) => p.id !== id));
     setLocalPriceOverrides((prev) => {
       if (!(id in prev)) return prev;
@@ -676,6 +838,7 @@ export default function App() {
     setBasket({});
     setBasketHistory([]);
     setPaidAmount(0);
+    setCustomWallet({ ...DEFAULT_CUSTOM_WALLET });
     setCalculationKey((k) => k + 1);
     setPaymentKey((k) => k + 1);
     setChangeKey((k) => k + 1);
@@ -691,6 +854,7 @@ export default function App() {
     }
     setLocalPriceOverrides({});
     setDisabledProductIds(new Set());
+    setLocalCustomCategories([]);
     setCaregiverNotice('');
     setWalletOverpayMode('correct');
     setCashierFirstOfferMode('random');
@@ -701,6 +865,17 @@ export default function App() {
     setShoppingListEnabled(false);
     setShoppingList({});
     setAutoReadEnabled(false);
+    if (stage !== 'shop') {
+      stopSpeech();
+      setBasket({});
+      setBasketHistory([]);
+      setPaidAmount(0);
+      setCalculationKey((k) => k + 1);
+      setPaymentKey((k) => k + 1);
+      setChangeKey((k) => k + 1);
+      setCashierKey((k) => k + 1);
+      navigateToStage('shop', 'top');
+    }
   };
 
   const isFocusMode = stage !== 'shop';
@@ -748,6 +923,7 @@ export default function App() {
                 onShoppingListChange={setShoppingList}
                 visibleProducts={visibleProducts}
                 products={products}
+                categories={categories}
                 enabledProductIds={enabledProductIds}
                 onToggleProductEnabled={handleToggleProductEnabled}
                 onProductPriceChange={handleProductPriceChange}
@@ -763,6 +939,8 @@ export default function App() {
                 onSignOutTeacher={handleSignOutTeacher}
                 onCreateSharedProduct={handleCreateSharedProduct}
                 onDeleteSharedProduct={handleDeleteSharedProduct}
+                onCreateCategory={handleCreateCategory}
+                onDeleteCategory={handleDeleteCategory}
               />
 
               <StepBar stage={stage} />
@@ -775,6 +953,7 @@ export default function App() {
                     ref={stageHeadingRef}
                     visibleProducts={visibleProducts}
                     allProducts={products}
+                    categories={categories}
                     basket={basket}
                     basketHistory={basketHistory}
                     basketTotal={basketTotal}
@@ -890,6 +1069,14 @@ export default function App() {
               <StudentWalletSidebar
                 wallet={customWallet}
                 showTotal={showWalletTotal}
+                canQuickEdit={stage === 'shop'}
+                onAdjustWallet={(denom, delta) =>
+                  setCustomWallet((prev) => ({
+                    ...prev,
+                    [denom]: Math.max(0, (prev[denom] || 0) + delta),
+                  }))
+                }
+                onClearWallet={() => setCustomWallet({ ...DEFAULT_CUSTOM_WALLET })}
               />
             )}
           </div>
@@ -898,6 +1085,7 @@ export default function App() {
 
       <RestartModal
         open={restartOpen}
+        completed={stage === 'success'}
         onCancel={() => setRestartOpen(false)}
         onConfirm={handleConfirmRestart}
       />

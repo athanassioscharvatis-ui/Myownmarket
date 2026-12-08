@@ -5,13 +5,19 @@ import {
   PRODUCT_CATEGORIES,
   toCents,
 } from '../data/products';
-import type { BasketAction, Product, ProductCategoryId } from '../types/supermarket';
+import type {
+  BasketAction,
+  Product,
+  ProductCategoryId,
+  ProductCategoryMeta,
+} from '../types/supermarket';
 import { ProductIllustration } from './ProductIllustration';
 import { SpeakButton } from './SpeakButton';
 
 interface ShopStageProps {
   visibleProducts: Product[];
   allProducts: Product[];
+  categories?: ProductCategoryMeta[];
   basket: Record<string, number>;
   basketHistory: BasketAction[];
   basketTotal: number;
@@ -30,6 +36,7 @@ export const ShopStage = forwardRef<HTMLHeadingElement, ShopStageProps>(function
   {
     visibleProducts,
     allProducts,
+    categories = PRODUCT_CATEGORIES,
     basket,
     basketHistory,
     basketTotal,
@@ -51,12 +58,22 @@ export const ShopStage = forwardRef<HTMLHeadingElement, ShopStageProps>(function
   const budgetDialogRef = useRef<HTMLDialogElement>(null);
   const prevBasketCentsRef = useRef(toCents(basketTotal));
 
+  const validCategoryIds = useMemo(
+    () => new Set(categories.map((category) => category.id)),
+    [categories]
+  );
+
   const categorySections = useMemo(() => {
-    return PRODUCT_CATEGORIES.map((category) => ({
-      category,
-      items: visibleProducts.filter((p) => (p.category || 'other') === category.id),
-    })).filter((section) => section.items.length > 0);
-  }, [visibleProducts]);
+    return categories
+      .map((category) => ({
+        category,
+        items: visibleProducts.filter((p) => {
+          const resolved = p.category && validCategoryIds.has(p.category) ? p.category : 'other';
+          return resolved === category.id;
+        }),
+      }))
+      .filter((section) => section.items.length > 0);
+  }, [categories, validCategoryIds, visibleProducts]);
 
   useEffect(() => {
     if (
@@ -120,7 +137,7 @@ export const ShopStage = forwardRef<HTMLHeadingElement, ShopStageProps>(function
   const handleProceed = () => {
     if (isWalletEmpty) {
       setProceedError(
-        'Το πορτοφόλι είναι άδειο (0 €). Πρόσθεσε χρήματα από τις Ρυθμίσεις εκπαιδευτικού για να συνεχίσεις.'
+        'Το πορτοφόλι είναι άδειο (0 €). Πρόσθεσε χρήματα από το «Προσθήκη χρημάτων» ή τις Ρυθμίσεις εκπαιδευτικού για να συνεχίσεις.'
       );
       return;
     }
@@ -501,18 +518,6 @@ export const ShopStage = forwardRef<HTMLHeadingElement, ShopStageProps>(function
           >
             ↶ Αναίρεση τελευταίου προϊόντος
           </button>
-
-          {isWalletEmpty && (
-            <div
-              role="alert"
-              className="mt-3 flex items-start justify-between gap-2 rounded-xl border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3 py-2.5 text-[0.86rem] font-extrabold text-[var(--warn-text)]"
-            >
-              <span>
-                ⚠️ Το πορτοφόλι είναι άδειο (0 €)! Πρόσθεσε χρήματα από τις Ρυθμίσεις εκπαιδευτικού για να συνεχίσεις.
-              </span>
-              <SpeakButton text="Προσοχή! Το πορτοφόλι είναι άδειο. Πρόσθεσε χρήματα από τις ρυθμίσεις εκπαιδευτικού για να συνεχίσεις." />
-            </div>
-          )}
 
           <button
             type="button"

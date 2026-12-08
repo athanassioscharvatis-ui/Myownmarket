@@ -51,6 +51,19 @@ import kitchenPaperImg from '../assets/images/product_kitchen_paper_179663340952
 import dishSoapImg from '../assets/images/product_dish_soap_1796633409224.jpg';
 import laundryDetergentImg from '../assets/images/product_laundry_detergent_1796633410943.jpg';
 
+export const CATEGORY_ICON_OPTIONS = [
+  '🧺',
+  '🍫',
+  '❄️',
+  '🥩',
+  '🥖',
+  '🧻',
+  '🐾',
+  '🎁',
+  '✏️',
+  '📦',
+] as const;
+
 export const PRODUCT_CATEGORIES: ProductCategoryMeta[] = [
   { id: 'produce', label: 'Φρούτα & Λαχανικά', icon: '🍎' },
   { id: 'dairy', label: 'Γαλακτοκομικά & Αυγά', icon: '🧀' },
@@ -61,20 +74,48 @@ export const PRODUCT_CATEGORIES: ProductCategoryMeta[] = [
   { id: 'other', label: 'Άλλα προϊόντα', icon: '🛒' },
 ];
 
+export const BUILTIN_CATEGORY_ID_SET = new Set<string>(PRODUCT_CATEGORIES.map((c) => c.id));
+
 export const VALID_PRODUCT_CATEGORY_IDS: readonly ProductCategoryId[] = PRODUCT_CATEGORIES.map(
   (c) => c.id
 );
 
-export function isValidProductCategory(value: unknown): value is ProductCategoryId {
-  return (
-    typeof value === 'string' &&
-    (VALID_PRODUCT_CATEGORY_IDS as readonly string[]).includes(value)
-  );
+export function mergeProductCategories(
+  customCategories: ProductCategoryMeta[]
+): ProductCategoryMeta[] {
+  const baseBeforeOther = PRODUCT_CATEGORIES.filter((c) => c.id !== 'other');
+  const otherCategory = PRODUCT_CATEGORIES.find((c) => c.id === 'other') ?? {
+    id: 'other',
+    label: 'Άλλα προϊόντα',
+    icon: '🛒',
+  };
+
+  const seen = new Set<string>(PRODUCT_CATEGORIES.map((c) => c.id));
+  const mergedCustom: ProductCategoryMeta[] = [];
+
+  for (const cat of customCategories) {
+    if (!cat || typeof cat.id !== 'string' || seen.has(cat.id)) continue;
+    seen.add(cat.id);
+    mergedCustom.push({ ...cat, isCustom: true });
+  }
+
+  return [...baseBeforeOther, ...mergedCustom, otherCategory];
 }
 
-export function getCategoryMeta(category?: ProductCategoryId): ProductCategoryMeta {
+export function isValidProductCategory(
+  value: unknown,
+  categories: readonly ProductCategoryMeta[] = PRODUCT_CATEGORIES
+): value is ProductCategoryId {
+  return typeof value === 'string' && categories.some((c) => c.id === value);
+}
+
+export function getCategoryMeta(
+  category?: ProductCategoryId,
+  categories: readonly ProductCategoryMeta[] = PRODUCT_CATEGORIES
+): ProductCategoryMeta {
   return (
-    PRODUCT_CATEGORIES.find((c) => c.id === category) ??
+    categories.find((c) => c.id === category) ??
+    categories.find((c) => c.id === 'other') ??
     PRODUCT_CATEGORIES[PRODUCT_CATEGORIES.length - 1]
   );
 }

@@ -147,11 +147,13 @@ export const CalculationStage = forwardRef<HTMLHeadingElement, CalculationStageP
         return next;
       });
       setSolved(false);
+      setFeedback((prev) => (prev && !prev.good ? null : prev));
     };
 
     const handleClearSlots = () => {
       setPlacedSlots(expandedItems.map(() => null));
       setSolved(false);
+      setFeedback((prev) => (prev && !prev.good ? null : prev));
     };
 
     const handleSlotDragOver = (e: DragEvent<HTMLButtonElement>, slotIdx: number) => {
@@ -556,6 +558,7 @@ export const CalculationStage = forwardRef<HTMLHeadingElement, CalculationStageP
                         if (!/^[0-9.,]*$/.test(raw)) return;
                         setAnswerValue(raw);
                         setSolved(false);
+                        setFeedback((prev) => (prev && !prev.good ? null : prev));
                       }}
                       className="min-h-[68px] w-[114px] rounded-xl border-2 border-[var(--brand)] bg-white px-3 py-2 text-center text-[1.4rem] font-black tabular-nums text-[var(--brand-dark)]"
                     />
@@ -636,6 +639,7 @@ export const CalculationStage = forwardRef<HTMLHeadingElement, CalculationStageP
                     onChange={(nextVal) => {
                       setAnswerValue(nextVal);
                       setSolved(false);
+                      setFeedback((prev) => (prev && !prev.good ? null : prev));
                     }}
                     eurosAriaLabel="Συνολικό κόστος — Ευρώ"
                     centsAriaLabel="Συνολικό κόστος — Λεπτά"

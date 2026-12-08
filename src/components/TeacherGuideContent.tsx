@@ -15,147 +15,269 @@ export function TeacherGuideContent({
     speechFailed || voiceStatus === 'missing' || voiceStatus === 'unsupported';
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-2xl border border-[#c9d3f8] bg-[#f4f7ff] p-4">
-        <h3 className="mt-0 mb-1.5 flex items-center gap-2 text-[1.02rem] font-black text-[var(--ink)]">
+    <div className="space-y-5">
+      {/* 1. Overview & 5 Steps */}
+      <section className="rounded-2xl border border-[#c9d3f8] bg-[#f4f7ff] p-5 sm:p-6">
+        <h3 className="mt-0 mb-2 flex items-center gap-2.5 text-[1.2rem] font-black text-[var(--ink)] sm:text-[1.28rem]">
           <span aria-hidden="true">🧭</span>
-          <span>Πώς λειτουργεί η εφαρμογή (Τα 5 βήματα)</span>
+          <span>Πλήρης ροή της δραστηριότητας (Τα 5 βήματα)</span>
         </h3>
-        <p className="m-0 text-[0.88rem] font-semibold leading-relaxed text-[var(--ink)]">
-          Ο μαθητής ακολουθεί τη ροή: <strong>1. Επιλογή προϊόντων</strong> →{' '}
-          <strong>2. Υπολογισμός κόστους</strong> → <strong>3. Πληρωμή στο ταμείο</strong> →{' '}
-          <strong>4. Υπολογισμός ρέστων</strong> → <strong>5. Έλεγχος ρέστων ταμία</strong>.
+        <p className="m-0 text-[1.02rem] font-semibold leading-relaxed text-[var(--ink)]">
+          Η εφαρμογή καθοδηγεί τον μαθητή βήμα προς βήμα σε μια ρεαλιστική αγορά:{' '}
+          <strong>1. Επιλογή προϊόντων</strong> → <strong>2. Υπολογισμός κόστους</strong> →{' '}
+          <strong>3. Πληρωμή στο ταμείο</strong> → <strong>4. Υπολογισμός ρέστων</strong> →{' '}
+          <strong>5. Έλεγχος ρέστων ταμία</strong>.
         </p>
-        <ul className="mt-2.5 mb-0 list-disc space-y-1 pl-5 text-[0.84rem] font-semibold text-[var(--muted)]">
+
+        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="rounded-xl border border-[#d6def9] bg-white p-3.5">
+            <h4 className="mt-0 mb-1.5 text-[1.02rem] font-black text-[var(--brand-dark)]">
+              1️⃣ Επιλογή προϊόντων &amp; Καλάθι
+            </h4>
+            <ul className="m-0 list-disc space-y-1 pl-5 text-[0.94rem] font-semibold leading-relaxed text-[var(--muted)]">
+              <li>
+                Ο μαθητής φιλτράρει τα είδη ανά κατηγορία (ή βλέπει <em>«🏪 Όλα»</em>) και πατά{' '}
+                <strong>«＋ Προσθήκη»</strong>.
+              </li>
+              <li>
+                Στο καλάθι ρυθμίζει ποσότητες (<strong>+ / −</strong>), αφαιρεί είδος ή πατά{' '}
+                <strong>«↶ Αναίρεση τελευταίου προϊόντος»</strong>.
+              </li>
+              <li>
+                Αν το πορτοφόλι είναι άδειο (<strong>0 €</strong>), η μετάβαση στο επόμενο βήμα
+                παραμένει κλειδωμένη μέχρι να προστεθούν χρήματα.
+              </li>
+            </ul>
+          </div>
+
+          <div className="rounded-xl border border-[#d6def9] bg-white p-3.5">
+            <h4 className="mt-0 mb-1.5 text-[1.02rem] font-black text-[var(--brand-dark)]">
+              2️⃣ Υπολογισμός συνολικού κόστους
+            </h4>
+            <ul className="m-0 list-disc space-y-1 pl-5 text-[0.94rem] font-semibold leading-relaxed text-[var(--muted)]">
+              <li>
+                Με <strong>1 τεμάχιο</strong> στο καλάθι, το Βήμα 2 παρακάμπτεται αυτόματα και
+                προχωρά κατευθείαν στην πληρωμή.
+              </li>
+              <li>
+                Με <strong>2+ τεμάχια</strong>, διαλέγει την πράξη (<strong>＋ Πρόσθεση</strong>),
+                τοποθετεί τα προϊόντα στα κουτάκια (σύρσιμο ή πάτημα) και γράφει το σύνολο.
+              </li>
+              <li>
+                Μπορεί να αλλάξει διάταξη σε <strong>«↔ Οριζόντια»</strong> ή{' '}
+                <strong>«↕ Κάθετη πράξη»</strong> (Ευρώ &amp; Λεπτά).
+              </li>
+            </ul>
+          </div>
+
+          <div className="rounded-xl border border-[#d6def9] bg-white p-3.5">
+            <h4 className="mt-0 mb-1.5 text-[1.02rem] font-black text-[var(--brand-dark)]">
+              3️⃣ Έλεγχος πορτοφολιού &amp; Πληρωμή
+            </h4>
+            <ul className="m-0 list-disc space-y-1 pl-5 text-[0.94rem] font-semibold leading-relaxed text-[var(--muted)]">
+              <li>
+                Πρώτα ελέγχει αν του φτάνουν τα χρήματα (<em>«✓ Ναι» / «✗ Όχι»</em>). Αν έχετε
+                κρύψει το σύνολο, μετράει πρώτα ένα-ένα τα κέρματα και χαρτονομίσματα του
+                πορτοφολιού.
+              </li>
+              <li>
+                Αν δεν φτάνουν, επιστρέφει στο Βήμα 1 για να αφαιρέσει προϊόν. Αλλιώς, διαλέγει
+                ποια χρήματα θα δώσει στο ταμείο.
+              </li>
+              <li>
+                Αν πληρώσει <strong>ακριβώς</strong> το ποσό, η αγορά ολοκληρώνεται αμέσως.
+              </li>
+            </ul>
+          </div>
+
+          <div className="rounded-xl border border-[#d6def9] bg-white p-3.5">
+            <h4 className="mt-0 mb-1.5 text-[1.02rem] font-black text-[var(--brand-dark)]">
+              4️⃣ &amp; 5️⃣ Ρέστα &amp; Έλεγχος ταμία
+            </h4>
+            <ul className="m-0 list-disc space-y-1 pl-5 text-[0.94rem] font-semibold leading-relaxed text-[var(--muted)]">
+              <li>
+                Στο <strong>Βήμα 4</strong> επιλέγει <strong>− Αφαίρεση</strong>, βάζει στη σωστή
+                σειρά <em>Πλήρωσες − Κόστος</em> (οριζόντια ή κάθετα) και βρίσκει τα ρέστα.
+              </li>
+              <li>
+                Στο <strong>Βήμα 5</strong> μετράει τα χρήματα του ταμία, κρίνει αν είναι{' '}
+                <em>σωστά</em>, <em>λιγότερα</em> ή <em>περισσότερα</em> και υπολογίζει τη διαφορά.
+              </li>
+              <li>
+                Μετά την επιτυχία, μπορεί να δοκιμάσει <strong>«↻ Άλλο παράδειγμα ταμία»</strong>{' '}
+                ή να ολοκληρώσει με την <strong>Απόδειξη επιτυχίας</strong>.
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Student Math Supports & Navigation */}
+      <section className="rounded-2xl border border-[var(--line)] bg-white p-5 sm:p-6">
+        <h3 className="mt-0 mb-2.5 flex items-center gap-2.5 text-[1.14rem] font-black text-[var(--ink)] sm:text-[1.2rem]">
+          <span aria-hidden="true">🧮</span>
+          <span>Υποστηρικτικά εργαλεία μαθητή &amp; Νέα αγορά</span>
+        </h3>
+        <ul className="m-0 list-disc space-y-2 pl-6 text-[0.98rem] font-semibold leading-relaxed text-[var(--muted)]">
           <li>
-            Αν ο μαθητής βάλει στο καλάθι <strong>μόνο 1 τεμάχιο</strong>, το Βήμα 2 παρακάμπτεται
-            αυτόματα και προχωρά κατευθείαν στην πληρωμή.
+            <strong>Οπτική βοήθεια μέτρησης:</strong> Στα Βήματα 2 και 4, το κουμπί{' '}
+            <em>«🧮 Οπτική βοήθεια μέτρησης»</em> εμφανίζει κέρματα 1 € και λεπτών που ο μαθητής
+            μπορεί να πατάει ένα-ένα για να μετράει (στην πρόσθεση) ή να διαγράφει (στην αφαίρεση).
           </li>
           <li>
-            Αν πληρώσει <strong>ακριβώς</strong> το ποσό του κόστους, η αγορά ολοκληρώνεται αμέσως
-            χωρίς ρέστα.
+            <strong>Παράδειγμα &amp; Υποδείξεις:</strong> Το <em>«Δες ένα παράδειγμα»</em> δείχνει
+            αντίστοιχη πράξη, ενώ αν γίνει λάθος εμφανίζεται το κουμπί{' '}
+            <strong>«Χρειάζομαι βοήθεια»</strong> με διαβαθμισμένες υποδείξεις.
           </li>
           <li>
-            Μπορεί να επιστρέψει σε προηγούμενο βήμα χωρίς να χάσει τις επιλογές του, ενώ οι{' '}
-            <strong>Υποδείξεις</strong> στα Βήματα 2, 4 και 5 παρέχουν διαβαθμισμένη βοήθεια.
+            <strong>Επιστροφή χωρίς απώλεια προόδου:</strong> Ο μαθητής μπορεί να γυρίσει στο
+            προηγούμενο βήμα ανά πάσα στιγμή χωρίς να χαθεί το καλάθι ή τα χρήματα που διάλεξε.
+          </li>
+          <li>
+            <strong>Κουμπί «↻ Νέα αγορά»:</strong> Ξεκινά την άσκηση από την αρχή, αδειάζοντας το
+            καλάθι και μηδενίζοντας το πορτοφόλι (0 €) ώστε να ορίσετε νέο ποσό για τον επόμενο
+            μαθητή. Τα προϊόντα, οι τιμές και οι κανόνες σας παραμένουν αποθηκευμένα.
           </li>
         </ul>
-      </div>
+      </section>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <section className="rounded-2xl border border-[var(--line)] bg-[#f8f9fd] p-4">
-          <h3 className="mt-0 mb-2 flex items-center gap-2 text-[0.98rem] font-black text-[var(--ink)]">
+      {/* 3. Settings Cards Grid */}
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+        <section className="rounded-2xl border border-[var(--line)] bg-[#f8f9fd] p-5 sm:p-6">
+          <h3 className="mt-0 mb-2.5 flex items-center gap-2.5 text-[1.14rem] font-black text-[var(--ink)] sm:text-[1.2rem]">
             <span aria-hidden="true">👛</span>
-            <span>Πορτοφόλι μαθητή &amp; Εμφάνιση συνόλου</span>
+            <span>Πορτοφόλι μαθητή &amp; Γρήγορη προσθήκη</span>
           </h3>
-          <ul className="m-0 list-disc space-y-1.5 pl-5 text-[0.85rem] font-semibold leading-relaxed text-[var(--muted)]">
+          <ul className="m-0 list-disc space-y-2 pl-6 text-[0.98rem] font-semibold leading-relaxed text-[var(--muted)]">
             <li>
-              Χρησιμοποιήστε τα κουμπιά <strong>+ / −</strong> για να ορίσετε ποια κέρματα (0,10 €,
-              0,20 €, 0,50 €, 1 €, 2 €) και χαρτονομίσματα (5 €–50 €) έχει ο μαθητής.
+              Χρησιμοποιήστε τα κουμπιά <strong>＋ / −</strong> στην καρτέλα{' '}
+              <em>«Πορτοφόλι &amp; Κανόνες»</em> για να ορίσετε ποια κέρματα (0,10 €, 0,20 €, 0,50 €,
+              1 €, 2 €) και χαρτονομίσματα (5 €–50 €) έχει ο μαθητής.
             </li>
             <li>
-              <strong>Εμφάνιση συνόλου:</strong> Με το <em>«Ναι»</em>, ο μαθητής βλέπει έτοιμο το
-              συνολικό ποσό του πορτοφολιού του. Με το <em>«Όχι (μετράει μόνος)»</em>, εξασκείται να
-              υπολογίζει μόνος του τα χρήματά του. Αν το πορτοφόλι μείνει άδειο (0 €), ο μαθητής δεν
-              μπορεί να προχωρήσει στο επόμενο βήμα.
+              <strong>Γρήγορη επεξεργασία από το κατάστημα (Βήμα 1):</strong> Στη δεξιά στήλη{' '}
+              <em>«Το πορτοφόλι μου»</em>, πατήστε το κουμπί <strong>«＋»</strong> δίπλα στον τίτλο
+              (ή <strong>«＋ Προσθήκη χρημάτων»</strong> όταν είναι άδειο) για να ανοίξει αμέσως το
+              παράθυρο προσθήκης/αδειάσματος χρημάτων.
+            </li>
+            <li>
+              <strong>Εμφάνιση συνόλου:</strong> Με το <em>«✓ Ναι»</em> φαίνεται έτοιμο το σύνολο.
+              Με το <em>«Όχι (μετράει μόνος)»</em>, ο μαθητής εξασκείται στο Βήμα 3 να μετράει μόνος
+              του τα χρήματά του.
             </li>
           </ul>
         </section>
 
-        <section className="rounded-2xl border border-[var(--line)] bg-[#f8f9fd] p-4">
-          <h3 className="mt-0 mb-2 flex items-center gap-2 text-[0.98rem] font-black text-[var(--ink)]">
+        <section className="rounded-2xl border border-[var(--line)] bg-[#f8f9fd] p-5 sm:p-6">
+          <h3 className="mt-0 mb-2.5 flex items-center gap-2.5 text-[1.14rem] font-black text-[var(--ink)] sm:text-[1.2rem]">
             <span aria-hidden="true">💶</span>
             <span>Κανόνες πληρωμής &amp; Ρέστα ταμία</span>
           </h3>
-          <ul className="m-0 list-disc space-y-1.5 pl-5 text-[0.85rem] font-semibold leading-relaxed text-[var(--muted)]">
+          <ul className="m-0 list-disc space-y-2 pl-6 text-[0.98rem] font-semibold leading-relaxed text-[var(--muted)]">
             <li>
               <strong>Αν δώσει παραπάνω χρήματα:</strong> Επιλέξτε αν η εφαρμογή θα τον διορθώνει
-              (ζητώντας το μικρότερο δυνατό ποσό) ή θα δέχεται την πληρωμή για εξάσκηση σε
-              μεγαλύτερα ρέστα.
+              (ζητώντας το μικρότερο δυνατό ποσό από το πορτοφόλι του) ή θα δέχεται την πληρωμή για
+              εξάσκηση σε μεγαλύτερα ρέστα.
             </li>
             <li>
-              <strong>1η προσφορά ταμία (Βήμα 5):</strong> Ρυθμίστε αν ο ταμίας θα δίνει τυχαία,
-              πάντα σωστά ή πάντα λάθος ρέστα.
+              <strong>1η προσφορά ταμία (Βήμα 5):</strong> Ρυθμίστε αν ο ταμίας θα δίνει{' '}
+              <em>τυχαία</em>, <em>πάντα σωστά</em> ή <em>πάντα λάθος</em> ρέστα.
             </li>
             <li>
               <strong>Κέρματα λεπτών:</strong> Ενεργοποιήστε ποια κέρματα (0,10 €, 0,20 €, 0,50 €)
-              επιτρέπεται να χρησιμοποιεί ο ταμίας.
+              επιτρέπεται να χρησιμοποιεί ο ταμίας τόσο στα ρέστα όσο και στο{' '}
+              <em>«Άλλο παράδειγμα ταμία»</em>.
             </li>
           </ul>
         </section>
 
-        <section className="rounded-2xl border border-[var(--line)] bg-[#f8f9fd] p-4">
-          <h3 className="mt-0 mb-2 flex items-center gap-2 text-[0.98rem] font-black text-[var(--ink)]">
+        <section className="rounded-2xl border border-[var(--line)] bg-[#f8f9fd] p-5 sm:p-6">
+          <h3 className="mt-0 mb-2.5 flex items-center gap-2.5 text-[1.14rem] font-black text-[var(--ink)] sm:text-[1.2rem]">
             <span aria-hidden="true">📝</span>
             <span>Προϋπολογισμός &amp; Λίστα αγορών</span>
           </h3>
-          <ul className="m-0 list-disc space-y-1.5 pl-5 text-[0.85rem] font-semibold leading-relaxed text-[var(--muted)]">
+          <ul className="m-0 list-disc space-y-2 pl-6 text-[0.98rem] font-semibold leading-relaxed text-[var(--muted)]">
             <li>
-              <strong>Όριο προϋπολογισμού:</strong> Όταν οριστεί στο <em>«Όσο έχει το πορτοφόλι»</em>,
-              ο μαθητής ειδοποιείται αν ξεπεράσει το όριο και πρέπει να αφαιρέσει προϊόντα για να
-              πληρώσει.
+              <strong>Όριο προϋπολογισμού:</strong> Όταν οριστεί στο{' '}
+              <em>«Όσο έχει το πορτοφόλι»</em>, ο μαθητής βλέπει το όριο στο καλάθι του, ειδοποιείται
+              με προειδοποίηση αν το ξεπεράσει και πρέπει να αφαιρέσει προϊόντα για να συνεχίσει.
             </li>
             <li>
-              <strong>Λίστα αγορών:</strong> Ενεργοποιήστε την αποστολή και διαλέξτε προϊόντα ή
-              πατήστε <strong>«🎲 Τυχαία λίστα»</strong>. Ο μαθητής δεν μπορεί να προχωρήσει αν δεν
-              πάρει ακριβώς τα προϊόντα της λίστας.
+              <strong>Λίστα αγορών:</strong> Ενεργοποιήστε την αποστολή, ανοίξτε τις κατηγορίες για
+              να διαλέξετε ποσότητες ή πατήστε <strong>«🎲 Τυχαία λίστα»</strong> (προσαρμόζεται
+              αυτόματα εντός προϋπολογισμού) και <strong>«✕ Καθαρισμός»</strong> για άδειασμα.
+            </li>
+            <li>
+              Ο μαθητής βλέπει ζωντανά τη λίστα πάνω από τα ράφια και δεν μπορεί να προχωρήσει αν
+              λείπουν είδη ή αν έχει βάλει επιπλέον.
             </li>
           </ul>
         </section>
 
-        <section className="rounded-2xl border border-[var(--line)] bg-[#f8f9fd] p-4">
-          <h3 className="mt-0 mb-2 flex items-center gap-2 text-[0.98rem] font-black text-[var(--ink)]">
+        <section className="rounded-2xl border border-[var(--line)] bg-[#f8f9fd] p-5 sm:p-6">
+          <h3 className="mt-0 mb-2.5 flex items-center gap-2.5 text-[1.14rem] font-black text-[var(--ink)] sm:text-[1.2rem]">
             <span aria-hidden="true">🛒</span>
-            <span>Αλλαγή τιμών &amp; Προσθήκη δικών σας προϊόντων</span>
+            <span>Κατηγορίες, Τιμές &amp; Δικά σας προϊόντα</span>
           </h3>
-          <ul className="m-0 list-disc space-y-1.5 pl-5 text-[0.85rem] font-semibold leading-relaxed text-[var(--muted)]">
+          <ul className="m-0 list-disc space-y-2 pl-6 text-[0.98rem] font-semibold leading-relaxed text-[var(--muted)]">
             <li>
-              <strong>Αλλαγή τιμών &amp; διαθεσιμότητας:</strong> Ανοίξτε οποιαδήποτε κατηγορία με
-              το βελάκι (▸) για να <strong>αλλάξετε την τιμή</strong> κάθε προϊόντος (με ακρίβεια{' '}
-              <strong>0,10 €</strong>, π.χ. 1,50 ή 2,30) ή να το ενεργοποιήσετε/απενεργοποιήσετε.
-              Αν κρύψετε όλα τα είδη μιας κατηγορίας, η κατηγορία δεν εμφανίζεται στο κατάστημα.
+              <strong>Αλλαγή τιμών &amp; διαθεσιμότητας:</strong> Ανοίξτε οποιαδήποτε κατηγορία με το
+              βελάκι (▸) για να αλλάξετε την τιμή (ανά <strong>0,10 €</strong>, π.χ. 1,50 ή 2,30) ή
+              να ενεργοποιήσετε/απενεργοποιήσετε ένα προϊόν. Αν κρύψετε όλα τα είδη μιας κατηγορίας,
+              η κατηγορία δεν εμφανίζεται στο κατάστημα.
             </li>
             <li>
-              <strong>Προσθήκη δικών σας προϊόντων:</strong> Συνδεθείτε με{' '}
-              <strong>Google</strong> στην κάρτα <em>«Δημιουργία προϊόντος»</em> για να προσθέσετε
-              δικά σας προϊόντα (τίτλος, κατηγορία, τιμή και αυτόματη εύρεση εικόνας ή δικό σας URL).
-              Τα προϊόντα σας αποθηκεύονται στον λογαριασμό σας και μπορείτε να αλλάζετε την τιμή ή
-              να τα διαγράφετε όποτε θέλετε.
+              <strong>Νέες κατηγορίες προϊόντων:</strong> Προσθέστε δικές σας κατηγορίες (εικονίδιο +
+              όνομα) από την ενότητα <em>«🏷️ Κατηγορίες προϊόντων»</em> ή επί τόπου κατά τη
+              δημιουργία προϊόντος πατώντας <strong>«＋ Νέα κατηγορία»</strong>. Αν διαγράψετε μια
+              προσαρμοσμένη κατηγορία, τα προϊόντα της μεταφέρονται στα{' '}
+              <em>«Άλλα προϊόντα»</em>.
+            </li>
+            <li>
+              <strong>Δημιουργία προϊόντων (σύνδεση Google):</strong> Συνδεθείτε με{' '}
+              <strong>Google</strong> στην κάρτα <em>«➕ Δημιουργία προϊόντος»</em> για να
+              προσθέσετε δικά σας προϊόντα (τίτλος, κατηγορία, τιμή). Για εικόνα μπορείτε να
+              χρησιμοποιήσετε: <strong>«🔍 Εύρεση εικόνας»</strong>, επικόλληση{' '}
+              <strong>«🔗 URL»</strong> (<code>https://...</code>) ή ανέβασμα{' '}
+              <strong>«💻 Από υπολογιστή»</strong>.
             </li>
           </ul>
         </section>
       </div>
 
+      {/* 4. Greek Speech Troubleshooting */}
       <section
         id="teacher-audio-help"
-        className={`rounded-2xl border p-4 ${
+        className={`rounded-2xl border p-5 sm:p-6 ${
           showVoiceAlert
             ? 'border-[var(--warn-border)] bg-[var(--warn-bg)]'
             : 'border-[var(--line)] bg-[#f8f9fd]'
         }`}
       >
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="m-0 flex items-center gap-2 text-[0.98rem] font-black text-[var(--ink)]">
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2.5">
+          <h3 className="m-0 flex items-center gap-2.5 text-[1.14rem] font-black text-[var(--ink)] sm:text-[1.2rem]">
             <span aria-hidden="true">🔊</span>
-            <span>Αν δεν ακούγονται τα ελληνικά από τον περιηγητή</span>
+            <span>Εκφώνηση &amp; Αν δεν ακούγονται τα ελληνικά</span>
           </h3>
           {showVoiceAlert && (
-            <span className="rounded-lg border border-[var(--warn-border)] bg-white px-2.5 py-0.5 text-[0.76rem] font-black text-[var(--warn-text)]">
+            <span className="text-[0.94rem] font-black text-[var(--warn-text)]">
               {voiceStatus === 'unsupported'
-                ? 'Δεν υποστηρίζεται εκφώνηση σε αυτόν τον browser'
-                : 'Δεν εντοπίστηκε ελληνική φωνή'}
+                ? '⚠️ Δεν υποστηρίζεται εκφώνηση σε αυτόν τον browser'
+                : '⚠️ Δεν εντοπίστηκε ελληνική φωνή'}
             </span>
           )}
         </div>
-        <p className="mt-0 mb-2.5 text-[0.85rem] font-semibold leading-relaxed text-[var(--muted)]">
-          Η εκφώνηση χρησιμοποιεί τις εγκατεστημένες φωνές της συσκευής. Αν δεν ακούγεται ήχος ή τα
-          ελληνικά διαβάζονται λάθος, ελέγξτε τα παρακάτω ανά συσκευή και κάντε ανανέωση σελίδας:
+        <p className="mt-0 mb-3 text-[0.98rem] font-semibold leading-relaxed text-[var(--muted)]">
+          Η εφαρμογή διαθέτει κουμπί <strong>«🔊 Άκουσε τις οδηγίες»</strong>, εικονίδια{' '}
+          <strong>«🔊»</strong> δίπλα σε μηνύματα και προαιρετική{' '}
+          <strong>αυτόματη ανάγνωση</strong> από την καρτέλα <em>«🔊 Εκφώνηση»</em>. Η φωνή
+          χρησιμοποιεί τις εγκατεστημένες ελληνικές φωνές της συσκευής. Αν δεν ακούγεται ήχος:
         </p>
-        <ul className="m-0 list-disc space-y-1.5 pl-5 text-[0.84rem] font-semibold leading-relaxed text-[var(--muted)]">
+        <ul className="m-0 list-disc space-y-2 pl-6 text-[0.96rem] font-semibold leading-relaxed text-[var(--muted)]">
           <li>
             <strong>Windows 10 / 11:</strong>{' '}
-            <em>Ρυθμίσεις → Ώρα και γλώσσα → Ομιλία → Διαχείριση φωνών → Προσθήκη φωνών</em>{' '}
-            και επιλέξτε <strong>Ελληνικά</strong>. Συνιστάται η χρήση <strong>Microsoft Edge</strong> ή{' '}
+            <em>Ρυθμίσεις → Ώρα και γλώσσα → Ομιλία → Διαχείριση φωνών → Προσθήκη φωνών</em> και
+            επιλέξτε <strong>Ελληνικά</strong>. Συνιστάται η χρήση <strong>Microsoft Edge</strong> ή{' '}
             <strong>Google Chrome</strong>.
           </li>
           <li>
@@ -165,8 +287,8 @@ export function TeacherGuideContent({
           </li>
           <li>
             <strong>Android / Chromebook:</strong>{' '}
-            <em>Ρυθμίσεις → Προσβασιμότητα → Κείμενο σε ομιλία (Υπηρεσίες ομιλίας Google)</em>{' '}
-            και επιλέξτε γλώσσα <strong>Ελληνικά</strong>.
+            <em>Ρυθμίσεις → Προσβασιμότητα → Κείμενο σε ομιλία (Υπηρεσίες ομιλίας Google)</em> και
+            επιλέξτε γλώσσα <strong>Ελληνικά</strong>.
           </li>
           <li>
             <strong>Έλεγχος ήχου &amp; browser:</strong> Βεβαιωθείτε ότι η καρτέλα ή η συσκευή δεν
@@ -176,30 +298,40 @@ export function TeacherGuideContent({
         </ul>
       </section>
 
-      <div className="rounded-2xl border border-[var(--line)] bg-white p-4">
-        <h3 className="mt-0 mb-1.5 flex items-center gap-2 text-[0.95rem] font-black text-[var(--ink)]">
+      {/* 5. Saving, Cloud Sync & Reset */}
+      <section className="rounded-2xl border border-[var(--line)] bg-white p-5 sm:p-6">
+        <h3 className="mt-0 mb-2 flex items-center gap-2.5 text-[1.12rem] font-black text-[var(--ink)] sm:text-[1.18rem]">
           <span aria-hidden="true">💾</span>
-          <span>Εκφώνηση, Αποθήκευση &amp; Επαναφορά</span>
+          <span>Αποθήκευση, Συγχρονισμός &amp; Επαναφορά</span>
         </h3>
-        <p className="m-0 text-[0.85rem] font-semibold leading-relaxed text-[var(--muted)]">
-          Η <strong>αυτόματη ανάγνωση</strong> είναι απενεργοποιημένη από προεπιλογή· αν θέλετε η
-          εφαρμογή να διαβάζει αυτόματα στα ελληνικά κάθε νέο βήμα, τα μηνύματα ελέγχου και τις
-          υποδείξεις, μπορείτε να την ενεργοποιήσετε από τις <strong>Ρυθμίσεις</strong>.
-          Διαφορετικά, χρησιμοποιείτε το κουμπί <strong>«🔊 Άκουσε τις οδηγίες»</strong> και τα
-          εικονίδια <strong>«🔊»</strong> δίπλα στα μηνύματα. Όλες οι ρυθμίσεις αποθηκεύονται
-          αυτόματα στον browser σας, ενώ με το <strong>«↺ Επαναφορά ρυθμίσεων»</strong> επανέρχονται
-          οι αρχικές προεπιλογές.
-        </p>
-        <div className="mt-3">
+        <ul className="m-0 list-disc space-y-1.5 pl-6 text-[0.98rem] font-semibold leading-relaxed text-[var(--muted)]">
+          <li>
+            <strong>Αυτόματη αποθήκευση:</strong> Όλες οι ρυθμίσεις (πορτοφόλι, κανόνες, λίστα
+            αγορών, τιμές, τοπικές κατηγορίες και επιλογή εκφώνησης) αποθηκεύονται αυτόματα στον
+            browser σας.
+          </li>
+          <li>
+            <strong>Λογαριασμός Google:</strong> Όταν είστε συνδεδεμένοι με Google, τα δικά σας
+            προϊόντα και οι κατηγορίες αποθηκεύονται στον λογαριασμό σας ώστε να παραμένουν διαθέσιμα
+            μόλις συνδέεστε.
+          </li>
+          <li>
+            <strong>«↺ Επαναφορά ρυθμίσεων»:</strong> Επαναφέρει το πορτοφόλι, τις τιμές των
+            προϊόντων, τους κανόνες, τις τοπικές κατηγορίες και τη λίστα αγορών στις αρχικές
+            προεπιλογές (δεν διαγράφει τα προϊόντα και τις κατηγορίες που έχετε αποθηκεύσει στον
+            λογαριασμό Google).
+          </li>
+        </ul>
+        <div className="mt-4">
           <button
             type="button"
             onClick={onSwitchToSettings}
-            className="min-h-[40px] rounded-xl border border-[var(--brand)]/30 bg-[var(--brand-soft)] px-4 py-1.5 text-[0.86rem] font-black text-[var(--brand-dark)] transition hover:bg-[#dce2ff]"
+            className="min-h-[46px] rounded-xl border border-[var(--brand)]/30 bg-[var(--brand-soft)] px-5 py-2 text-[0.98rem] font-black text-[var(--brand-dark)] transition hover:bg-[#dce2ff]"
           >
             ← Μετάβαση στις Ρυθμίσεις
           </button>
         </div>
-      </div>
+      </section>
     </div>
   );
 }
