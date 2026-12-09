@@ -35,9 +35,11 @@ import {
   subscribeAuth,
   subscribeUserCategories,
   subscribeUserProducts,
+  updateSharedProduct,
   updateSharedProductCategory,
   updateSharedProductPrice,
   type CreateSharedProductInput,
+  type UpdateSharedProductInput,
 } from './firebase';
 import type {
   BasketAction,
@@ -585,6 +587,65 @@ export default function App() {
     return created;
   };
 
+  const handleUpdateSharedProduct = async (
+    id: string,
+    input: UpdateSharedProductInput
+  ): Promise<Product> => {
+    const existing = sharedProducts.find((item) => item.id === id);
+    const updated = await updateSharedProduct(id, input);
+    const merged: Product = {
+      ...(existing ?? {}),
+      ...updated,
+      tint: existing?.tint ?? updated.tint,
+      borderTint: existing?.borderTint ?? updated.borderTint,
+      createdAtMs: existing?.createdAtMs,
+    };
+
+    setSharedProducts((prev) => prev.map((item) => (item.id === id ? merged : item)));
+    setLocalPriceOverrides((prev) => {
+      if (!(id in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[id];
+      return copy;
+    });
+
+    const updatedProducts = products.map((p) =>
+      p.id === id
+        ? {
+            ...p,
+            name: merged.name,
+            price: merged.price,
+            image: merged.image,
+            category: merged.category,
+          }
+        : p
+    );
+    if (stage === 'change' || stage === 'cashier' || stage === 'success') {
+      const nextTotalCents = updatedProducts.reduce(
+        (sum, p) => sum + (basket[p.id] || 0) * toCents(p.price),
+        0
+      );
+      if (nextTotalCents > toCents(paidAmount)) {
+        setPaidAmount(0);
+        if (totalBasketItems <= 1) {
+          setPaymentKey((k) => k + 1);
+          navigateToStage('payment');
+        } else {
+          setCalculationKey((k) => k + 1);
+          navigateToStage('calculation');
+        }
+      } else if ((stage === 'cashier' || stage === 'success') && nextTotalCents === toCents(paidAmount)) {
+        if (stage === 'cashier') {
+          setChangeKey((k) => k + 1);
+          navigateToStage('change');
+        }
+      }
+    }
+
+    setCaregiverNotice('');
+    return merged;
+  };
+
   const handleCreateCategory = async (input: {
     label: string;
     icon: string;
@@ -938,6 +999,7 @@ export default function App() {
                 onSignInTeacher={handleSignInTeacher}
                 onSignOutTeacher={handleSignOutTeacher}
                 onCreateSharedProduct={handleCreateSharedProduct}
+                onUpdateSharedProduct={handleUpdateSharedProduct}
                 onDeleteSharedProduct={handleDeleteSharedProduct}
                 onCreateCategory={handleCreateCategory}
                 onDeleteCategory={handleDeleteCategory}

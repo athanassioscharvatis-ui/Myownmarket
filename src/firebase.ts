@@ -475,6 +475,87 @@ export async function updateSharedProductCategory(
   }
 }
 
+export interface UpdateSharedProductInput {
+  name: string;
+  price: number;
+  image: string;
+  imageBlob?: Blob | null;
+  category?: ProductCategoryId;
+}
+
+export async function updateSharedProduct(
+  productId: string,
+  input: UpdateSharedProductInput
+): Promise<Product> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    throw new Error('Χρειάζεται σύνδεση με Google για επεξεργασία προϊόντος.');
+  }
+  if (!PRODUCT_CONSTRAINTS.idPattern.test(productId)) {
+    throw new Error('Μη έγκυρο αναγνωριστικό προϊόντος.');
+  }
+
+  const trimmedName = input.name.trim().slice(0, PRODUCT_CONSTRAINTS.nameMaxLength);
+  if (trimmedName.length < PRODUCT_CONSTRAINTS.nameMinLength) {
+    throw new Error('Γράψτε έναν τίτλο προϊόντος.');
+  }
+
+  const snappedCents = Math.min(
+    PRODUCT_CONSTRAINTS.maxPriceCents,
+    Math.max(PRODUCT_CONSTRAINTS.minPriceCents, Math.round(toCents(input.price) / 10) * 10)
+  );
+
+  const rawCategory = typeof input.category === 'string' ? input.category.trim() : '';
+  const category: ProductCategoryId =
+    rawCategory &&
+    rawCategory.length <= CATEGORY_CONSTRAINTS.idMaxLength &&
+    CATEGORY_CONSTRAINTS.idPattern.test(rawCategory)
+      ? rawCategory
+      : 'other';
+
+  let safeImage = input.image.trim();
+  if (input.imageBlob) {
+    safeImage = await uploadProductImageToCloudinary(input.imageBlob, productId);
+  }
+
+  if (safeImage !== '') {
+    if (
+      !PRODUCT_CONSTRAINTS.httpsUrlPattern.test(safeImage) ||
+      safeImage.length > PRODUCT_CONSTRAINTS.imageMaxLength
+    ) {
+      throw new Error(
+        'Το URL της εικόνας πρέπει να ξεκινά με https:// και να είναι έως 2048 χαρακτήρες.'
+      );
+    }
+  }
+
+  const docPath = `${USER_PRODUCTS_COLLECTION}/${productId}`;
+
+  try {
+    await updateDoc(doc(db, USER_PRODUCTS_COLLECTION, productId), {
+      name: trimmedName,
+      priceCents: snappedCents,
+      image: safeImage,
+      category,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, docPath);
+  }
+
+  return {
+    id: productId,
+    name: trimmedName,
+    price: fromCents(snappedCents),
+    image: safeImage,
+    tint: '#eef2ff',
+    borderTint: '#c7d2fe',
+    category,
+    isShared: true,
+    createdByUid: user.uid,
+  };
+}
+
 export async function deleteSharedProduct(productId: string): Promise<void> {
   const user = auth.currentUser;
   if (!user || !user.emailVerified) {
